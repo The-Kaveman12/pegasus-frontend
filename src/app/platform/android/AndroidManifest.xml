@@ -68,6 +68,18 @@
             <!-- meta-data android:name="android.app.splash_screen_sticky" android:value="true"/ -->
         </activity>
 
+        <activity
+            android:name=".PickIconActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboard|keyboardHidden|navigation"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="pegasus-pick-icon" />
+            </intent-filter>
+        </activity>
+
         <!-- Separate process, so that it stays small and does not load the UI -->
         <service
             android:name=".ControllerButtonService"
