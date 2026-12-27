@@ -357,7 +357,7 @@ FocusScope {
     Connections { target: picker
         function onModeChanged() { console.log("TT mode", picker.mode) }
         function onOpenChanged() { console.log("TT open", picker.open) }
-        function onGamesChanged() { console.log("TT games", picker.games.length) } }
+        function onTypedChanged() { console.log("TT typed", picker.typed) } }
     Component.onCompleted: {
         zooms = api.memory.get("roundIcons") || {};
         icons = api.memory.get("icons") || {};
@@ -990,11 +990,18 @@ FocusScope {
         property int gameRequest: 0
         property var previews: ({})    // SteamGridDB game id -> picture address
         readonly property var source: root.sources[title] || null
+        property string typed          // text in the field
+        property bool typing: false    // the on-screen keyboard is open
         readonly property var hintList: {
             var a = { key: "A", tint: "#3ba935" }, b = { key: "B", tint: "#e0433c" };
             var x = { key: "X", tint: "#1f87d8" }, y = { key: "Y", tint: "#e5a50a" };
             function h(k, label) { k.label = label; return k; }
-            if (mode === "name") return [h(a, "Type"), h(x, "Save"), h(y, "Original name"), h(b, "Back")];
+            if (typing) {
+                var keys = [h(a, "Type"), h(x, "Delete"), h(y, "Space"),
+                    { key: "RT", tint: "#6b7683", label: mode === "name" ? "Save" : "Search" }, h(b, "Back")];
+                if (mode === "name") keys.push({ key: "LB", tint: "#6b7683", label: "Original name" });
+                return keys;
+            }
             if (mode === "art") return [h(a, "Choose"), h(x, "Search"), h(b, "Back")];
             var list = [h(a, "Choose"), h(x, "Rename"), h(y, "Key art"), h(b, "Close")];
             if (matches.length > 1) list.push({ key: "LB", tint: "#6b7683", label: "" }, { key: "RB", tint: "#6b7683", label: "Other matches" });
@@ -1003,24 +1010,26 @@ FocusScope {
 
         function setMode(m) {
             mode = m;
+            typing = false;
             gameRequest++;
-            if (m === "icon") { Qt.inputMethod.hide(); choices.forceActiveFocus(); return; }
-            field.text = m === "name" ? (root.names[title] || title) : source ? source.name : title;
+            if (m === "icon") { choices.forceActiveFocus(); return; }
+            typed = m === "name" ? (root.names[title] || title) : source ? source.name : title;
             if (m === "name") { type(); return; }
             results.forceActiveFocus();
             findGames();
         }
         function type() {
-            field.forceActiveFocus();
-            field.cursorPosition = field.text.length;
-            Qt.inputMethod.show();
+            typing = true;
+            keyboard.start();
         }
-        function submit() {            // the enter key of the keyboard
-            Qt.inputMethod.commit();
-            Qt.inputMethod.hide();
-            if (mode === "name") saveName(field.text);
-            else { results.forceActiveFocus(); findGames(); }
+        function submit() {
+            if (mode === "name") { saveName(typed); return; }
+            typing = false;
+            results.forceActiveFocus();
+            findGames();
         }
+        function addText(t) { if (typed.length < 60) typed += t; keyboard.autoCaps(); }
+        function deleteText() { typed = typed.slice(0, -1); keyboard.autoCaps(); }
         function saveName(name) {
             var t = title;
             close();
@@ -1028,7 +1037,7 @@ FocusScope {
             root.poke(root.current);
         }
         function findGames() {
-            var mine = ++gameRequest, text = field.text.trim();
+            var mine = ++gameRequest, text = typed.trim();
             var auto = [{ id: 0, name: "Automatic" }];
             games = source ? auto.concat([source]) : auto;
             results.currentIndex = games.length - 1;
@@ -1066,13 +1075,16 @@ FocusScope {
         Timer { id: previewDelay; interval: 300; onTriggered: picker.loadPreview() }
 
         function act(key) {
-            if (mode === "name") {
-                if (key === "A") type();
-                else if (key === "X") { Qt.inputMethod.commit(); saveName(field.text); }
-                else if (key === "Y") saveName("");
-                else if (key === "B") setMode("icon");
+            if (typing) {
+                if (key === "A") keyboard.press();
+                else if (key === "X") deleteText();
+                else if (key === "Y") addText(" ");
+                else if (key === "RT") submit();
+                else if (key === "LB" && mode === "name") saveName("");
+                else if (key === "B" && mode === "name") setMode("icon");
+                else if (key === "B") { typing = false; results.forceActiveFocus(); }
             } else if (mode === "art") {
-                if (key === "A") { if (field.activeFocus) type(); else chooseGame(results.currentIndex); }
+                if (key === "A") chooseGame(results.currentIndex);
                 else if (key === "X") type();
                 else if (key === "B") setMode("icon");
             } else {
@@ -1109,7 +1121,7 @@ FocusScope {
         function close() {
             request++;
             gameRequest++;
-            Qt.inputMethod.hide();
+            typing = false;
             open = false;
             focus = false;
             root.forceActiveFocus();
@@ -1180,15 +1192,19 @@ FocusScope {
         }
 
         Keys.onPressed: {
-            var k = api.keys, typing = field.activeFocus;
-            // keys that the text field left over, such as backspace on empty text
-            if (typing && event.text !== "" && event.key !== Qt.Key_Escape) { event.accepted = true; return; }
+            var k = api.keys;
+            if (typing) {
+                // a real keyboard works too
+                if (event.key === Qt.Key_Backspace) { event.accepted = true; deleteText(); return; }
+                if (event.text.length === 1 && event.text.charCodeAt(0) >= 32) { event.accepted = true; addText(event.text); return; }
+                var step = event.key === Qt.Key_Left ? [-1, 0] : event.key === Qt.Key_Right ? [1, 0]
+                    : event.key === Qt.Key_Up ? [0, -1] : event.key === Qt.Key_Down ? [0, 1] : null;
+                if (step) { event.accepted = true; keyboard.move(step[0], step[1]); return; }
+            }
             var key = k.isCancel(event) || event.key === Qt.Key_Back ? "B" : k.isAccept(event) ? "A"
-                : k.isDetails(event) ? "X" : k.isFilters(event) ? "Y"
+                : k.isDetails(event) ? "X" : k.isFilters(event) ? "Y" : typing && k.isPageDown(event) ? "RT"
                 : k.isNextPage(event) ? "RB" : k.isPrevPage(event) ? "LB" : "";
-            if (key) { event.accepted = true; if (!event.isAutoRepeat) act(key); }
-            else if (event.key === Qt.Key_Down && typing && mode === "art") { event.accepted = true; results.forceActiveFocus(); }
-            else if (event.key === Qt.Key_Up && !typing && mode === "art") { event.accepted = true; field.forceActiveFocus(); }
+            if (key) { event.accepted = true; if (!event.isAutoRepeat || typing && key === "X") act(key); }
             else if (k.isPageUp(event) || k.isPageDown(event)
                      || event.key === Qt.Key_Up || event.key === Qt.Key_Down
                      || event.key === Qt.Key_Left || event.key === Qt.Key_Right) event.accepted = true;
@@ -1242,27 +1258,112 @@ FocusScope {
                 anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: unit * 4; rightMargin: unit * 4; topMargin: unit * 17 }
                 height: unit * 10
                 radius: height / 2
-                color: field.activeFocus ? root.accent : "#22000000"
+                color: picker.typing ? root.accent : "#22000000"
                 Rectangle { anchors { fill: parent; margins: unit * 0.6 } radius: height / 2; color: "white" }
-                TextInput {
-                    id: field
+                Item {
                     anchors { fill: parent; leftMargin: unit * 5; rightMargin: unit * 5 }
-                    verticalAlignment: TextInput.AlignVCenter
                     clip: true
-                    maximumLength: 60
-                    color: root.textColor
-                    selectionColor: root.accent
-                    font { family: root.fontName; pixelSize: unit * 4.4 }
-                    inputMethodHints: Qt.ImhNoPredictiveText
-                    EnterKey.type: picker.mode === "art" ? Qt.EnterKeySearch : Qt.EnterKeyDone
-                    onAccepted: picker.submit()
+                    Text {
+                        id: fieldText
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: Math.min(0, parent.width - width - unit)      // keeps the end in view
+                        text: picker.typed
+                        textFormat: Text.PlainText
+                        color: root.textColor
+                        font { family: root.fontName; pixelSize: unit * 4.4 }
+                    }
+                    Rectangle {
+                        width: unit * 0.4; height: unit * 5.5
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: fieldText.x + fieldText.width + unit * 0.2
+                        color: root.accent
+                        visible: picker.typing
+                        SequentialAnimation on opacity {
+                            running: picker.typing
+                            loops: Animation.Infinite
+                            PauseAnimation { duration: 450 }
+                            PropertyAction { value: 0 }
+                            PauseAnimation { duration: 450 }
+                            PropertyAction { value: 1 }
+                        }
+                    }
+                }
+                MouseArea { anchors.fill: parent; enabled: !picker.typing; onClicked: picker.type() }
+            }
+
+            // On-screen keyboard, for the D-pad and for touch
+            Item {
+                id: keyboard
+                visible: picker.typing
+                anchors { left: fieldBox.left; right: fieldBox.right; top: fieldBox.bottom; bottom: hints.top; topMargin: unit * 1.5; bottomMargin: unit * 1.5 }
+                property bool caps: false
+                property int at: 0
+                // [label or character, first column, columns wide]; ten columns per row
+                readonly property var keys: {
+                    var list = [];
+                    ["1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm-:&", ".,!?()+/#*"].forEach(function(row) {
+                        for (var i = 0; i < 10; i++) list.push({ ch: row.charAt(i), row: list.length / 10 | 0, col: i, span: 1 });
+                    });
+                    list.push({ go: "shift", row: 5, col: 0, span: 2 }, { go: "space", row: 5, col: 2, span: 4 },
+                              { go: "delete", row: 5, col: 6, span: 2 }, { go: "done", row: 5, col: 8, span: 2 });
+                    return list;
+                }
+                function find(row, col) {
+                    for (var i = 0; i < keys.length; i++)
+                        if (keys[i].row === row && col >= keys[i].col && col < keys[i].col + keys[i].span) return i;
+                    return at;
+                }
+                function start() { forceActiveFocus(); at = find(1, 0); autoCaps(); }
+                function autoCaps() { caps = picker.typed === "" || picker.typed.slice(-1) === " "; }
+                function move(dx, dy) {
+                    var key = keys[at], next = at;
+                    if (dx) next = find(key.row, (dx > 0 ? key.col + key.span : key.col + 9) % 10);
+                    else if (key.row + dy >= 0 && key.row + dy <= 5) next = find(key.row + dy, key.col);
+                    if (next === at) return;
+                    at = next;
+                    if (root.moveVolume > 0) moveSound.play();
+                }
+                function press() {
+                    var key = keys[at];
+                    if (key.ch) picker.addText(caps ? key.ch.toUpperCase() : key.ch);
+                    else if (key.go === "shift") caps = !caps;
+                    else if (key.go === "space") picker.addText(" ");
+                    else if (key.go === "delete") picker.deleteText();
+                    else picker.submit();
+                }
+                Repeater {
+                    model: keyboard.keys
+                    Rectangle {
+                        property bool selected: index === keyboard.at
+                        x: modelData.col * keyboard.width / 10 + unit * 0.4
+                        y: modelData.row * keyboard.height / 6 + unit * 0.4
+                        width: modelData.span * keyboard.width / 10 - unit * 0.8
+                        height: keyboard.height / 6 - unit * 0.8
+                        radius: unit * 2
+                        color: selected ? root.accent : modelData.go === "shift" && keyboard.caps ? "#bfe6f5" : "white"
+                        scale: keyTap.pressed ? 0.92 : 1
+                        Text {
+                            anchors.centerIn: parent
+                            text: modelData.ch ? (keyboard.caps ? modelData.ch.toUpperCase() : modelData.ch)
+                                : modelData.go === "shift" ? "Shift" : modelData.go === "space" ? "Space"
+                                : modelData.go === "delete" ? "Delete" : picker.mode === "name" ? "Save" : "Search"
+                            textFormat: Text.PlainText
+                            color: parent.selected ? "white" : root.textColor
+                            font { family: root.fontName; pixelSize: unit * (modelData.ch ? 4 : 3.2); bold: true }
+                        }
+                        MouseArea {
+                            id: keyTap
+                            anchors.fill: parent
+                            onClicked: { keyboard.at = index; keyboard.press(); }
+                        }
+                    }
                 }
             }
 
             // Games to take the key art from
             ListView {
                 id: results
-                visible: picker.mode === "art"
+                visible: picker.mode === "art" && !picker.typing
                 anchors { left: parent.left; top: fieldBox.bottom; bottom: hints.top; leftMargin: unit * 4; topMargin: unit * 2; bottomMargin: unit * 2 }
                 width: parent.width * 0.5
                 clip: true
@@ -1294,7 +1395,6 @@ FocusScope {
                         anchors.fill: parent
                         onClicked: {
                             results.forceActiveFocus();
-                            Qt.inputMethod.hide();
                             if (results.currentIndex === index) picker.chooseGame(index);
                             else results.currentIndex = index;
                         }
@@ -1303,7 +1403,7 @@ FocusScope {
             }
             Rectangle {
                 id: previewBox
-                visible: picker.mode === "art"
+                visible: picker.mode === "art" && !picker.typing
                 anchors { left: results.right; right: parent.right; top: results.top; leftMargin: unit * 3; rightMargin: unit * 4 }
                 height: width * 0.45
                 color: "#e3eaf0"
