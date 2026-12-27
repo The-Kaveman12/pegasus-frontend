@@ -10,6 +10,8 @@ adb push themetest/theme/art/owngame.png $D/themes/tidy-tiles/art/calendar.png
 printf 'name: Tidy Tiles\n' > theme.cfg; adb push theme.cfg $D/themes/tidy-tiles/
 printf 'general.theme: /storage/emulated/0/pegasus-frontend/themes/tidy-tiles/\ngeneral.fullscreen: true\n' > settings.txt; adb root; sleep 4; adb wait-for-device
 adb shell settings put global hide_error_dialogs 1
+adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher
+adb shell settings put system user_rotation 0
 python3 themetest/mock.py >/dev/null 2>&1 &
 MOCK=$!
 adb shell settings put secure immersive_mode_confirmations confirmed
@@ -36,7 +38,7 @@ mark press; adb shell input keyevent KEYCODE_ENTER; sleep 7
 mark return; adb shell am start -n $PKG/.MainActivity; wait $RP
 sleep 2; rec launch2 16; sleep 1
 W=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | head -1); H=${W#*x}; S=${W%x*}
-X=$((H*451/900)); Y=$((S*110/405))
+X=$((H*404/900)); Y=$((S*110/405))
 mark "touch $X $Y"; adb shell input tap $X $Y; sleep 2; mark touch-again; adb shell input tap $X $Y; sleep 7
 mark return2; adb shell am start -n $PKG/.MainActivity; wait $RP
 adb shell screencap -p /sdcard/after.png; adb pull /sdcard/after.png
