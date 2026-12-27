@@ -14,6 +14,7 @@ FocusScope {
     property color bgBottom: "#dce6ee"
     property color textColor: "#4a525c"
     property real circleZoom: 1.29  // how far round icons are enlarged to fill a tile
+    property real musicVolume: 0.5   // menu music, 0 (off) to 1
     property real moveVolume: 0.6    // cursor sound, 0 (off) to 1
     property real selectVolume: 0.8  // start sound, 0 (off) to 1
     property bool showStatus: false  // set to true to troubleshoot missing art
@@ -27,6 +28,24 @@ FocusScope {
     // Sounds: replace the files in the sounds folder to change them
     SoundEffect { id: moveSound; source: "sounds/move.wav"; volume: root.moveVolume }
     SoundEffect { id: selectSound; source: "sounds/select.wav"; volume: root.selectVolume }
+    // Menu music: fades out when a game starts, and is stopped in the background
+    SoundEffect {
+        id: music
+        source: root.musicVolume > 0 ? "sounds/music.wav" : ""
+        loops: SoundEffect.Infinite
+        volume: root.musicVolume * root.musicFade
+        onStatusChanged: root.syncMusic()
+    }
+    property bool inBackground: appState === Qt.ApplicationSuspended || appState === Qt.ApplicationHidden
+    property real musicFade: launching ? 0 : 1
+    Behavior on musicFade { NumberAnimation { duration: 700 } }
+    onMusicFadeChanged: syncMusic()
+    onInBackgroundChanged: syncMusic()
+    function syncMusic() {
+        var want = music.status === SoundEffect.Ready && musicFade > 0 && !inBackground;
+        if (want && !music.playing) music.play();
+        else if (!want && music.playing) music.stop();
+    }
     function goTo(pos) {
         if (launching || pos === current || pos < 0 || pos >= shown.length) return;
         current = pos;
@@ -251,15 +270,11 @@ FocusScope {
     }
 
     onLaunchingChanged: console.log("TT launching", launching)
-    onShowArtChanged: console.log("TT showArt", showArt)
-    Connections { target: moveSound
-        function onPlayingChanged() { console.log("TT move playing", moveSound.playing) }
-        function onStatusChanged() { console.log("TT move status", moveSound.status) } }
-    Connections { target: selectSound
-        function onPlayingChanged() { console.log("TT select playing", selectSound.playing) }
-        function onStatusChanged() { console.log("TT select status", selectSound.status) } }
+    Connections { target: music
+        function onPlayingChanged() { console.log("TT music playing", music.playing, "fade", musicFade.toFixed(2), "state", appState) }
+        function onStatusChanged() { console.log("TT music status", music.status) } }
     Component.onCompleted: {
-        console.log("TT theme ready, sounds", moveSound.status, selectSound.status);
+        console.log("TT theme ready, music", music.status);
         zooms = api.memory.get("roundIcons") || {};
         hidden = api.memory.get("hidden") || [];
         current = api.memory.get("current") || 0;
@@ -717,7 +732,7 @@ FocusScope {
         wrapMode: Text.Wrap
         color: root.textColor
         font.pixelSize: unit * 2.2
-        text: "v1.9 art: " + root.artState + (root.artReady ? " (ready)" : "")
+        text: "v1.10 art: " + root.artState + (root.artReady ? " (ready)" : "")
     }
 
     // Blocks touches while a game is starting
