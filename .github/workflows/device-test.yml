@@ -1,0 +1,55 @@
+name: Device test
+on:
+  push:
+    branches: [theme-test]
+env:
+  TOOLS_URL: https://github.com/mmatyas/pegasus-frontend/releases/download/alpha1
+  QT_TARGET: android
+  QT_VERSION: qt51510
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {v: old, ref: 0d752f6dacf19811b9bec3fd5ca6edf0df1f42b4}
+          - {v: new, ref: notch-fix}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: "${{ matrix.ref }}", submodules: recursive, fetch-depth: 0}
+      - uses: actions/checkout@v4
+        with: {path: tt}
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with: {ndk-version: r21e}
+      - run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-31" >/dev/null
+          .circleci/prepare.sh >/dev/null 2>&1
+          curl -sL ${TOOLS_URL}/openssl-111t_android.tar.xz | tar xJf - -C /opt/
+          sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg imagemagick >/dev/null
+      - env:
+          BUILDOPTS: ANDROID_ABIS=x86_64 FORCE_QT_PNG=1
+          ANDROID_NDK: ${{ steps.ndk.outputs.ndk-path }}
+          ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+          ANDROID_NDK_LATEST_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          .circleci/build.sh > build.txt 2>&1 || (tail -40 build.txt; exit 1)
+          /opt/qt51510_android/bin/androiddeployqt --input src/app/android-pegasus-fe-deployment-settings.json --output $PWD/installdir --android-platform android-31 --gradle > pack.txt 2>&1 || (tail -40 pack.txt; exit 1)
+          cp installdir/build/outputs/apk/debug/installdir-debug.apk tt/app.apk
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          cores: 4
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          working-directory: tt
+          script: ./themetest/device.sh ${{ matrix.v }}

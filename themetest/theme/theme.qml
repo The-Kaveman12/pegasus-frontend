@@ -13,6 +13,7 @@ FocusScope {
     property color bgBottom: "#dce6ee"
     property color textColor: "#4a525c"
     property real circleZoom: 1.29  // how far round icons are enlarged to fill a tile
+    property bool showStatus: false  // set to true to troubleshoot missing art
     // ------------------------------------------------------
 
     // Put a rounded font named font.ttf next to this file to use it
@@ -26,35 +27,66 @@ FocusScope {
     property string logoUrl: ""
     property string artState: "starting"
     property bool artReady: false
+    property bool artBusy: false      // a lookup is still running
+    property var storeArt: []         // Google Play pictures, the last resort
     function plain(t) { return t.toLowerCase().replace(/[^a-z0-9]/g, ""); }
-    function sgdb(path, done) {
+    function get(url, headers, done, failed) {
         var xhr = new XMLHttpRequest();
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== XMLHttpRequest.DONE) return;
-            if (xhr.status !== 200) {
-                root.artState = xhr.status === 0 ? "cannot connect"
-                    : xhr.status === 401 ? "API key rejected (401)" : "server error " + xhr.status;
-                return;
-            }
-            var reply = JSON.parse(xhr.responseText);
-            if (reply.success && reply.data) done(reply.data);
+            if (xhr.status === 200) { done(xhr.responseText); return; }
+            failed(xhr.status === 0 ? "cannot connect"
+                : xhr.status === 401 ? "API key rejected (401)" : "server error " + xhr.status);
         };
-        xhr.open("GET", "https://www.steamgriddb.com/api/v2/" + path);
-        xhr.setRequestHeader("Authorization", "Bearer " + Sgdb.key);
+        xhr.open("GET", url);
+        for (var h in headers) xhr.setRequestHeader(h, headers[h]);
         xhr.send();
     }
+    function sgdb(path, done, failed) {
+        get("https://www.steamgriddb.com/api/v2/" + path, { "Authorization": "Bearer " + Sgdb.key },
+            function(text) { done(JSON.parse(text).data || []); }, failed);
+    }
+    property string lookingFor: ""
     function findHero() {
         var g = gameAt(current);
-        if (!g) return;
+        if (!g || lookingFor === g.title) return;
         var title = g.title;
-        var saved = api.memory.get("art2:" + title);
+        var saved = api.memory.get("art3:" + title) || api.memory.get("art2:" + title);
         if (saved) {
-            logoUrl = saved.logo; heroUrl = saved.hero;
+            logoUrl = saved.logo || "";
+            storeArt = saved.store || [];
+            heroUrl = saved.hero || "";
             artState = "saved art for " + title;
             return;
         }
-        if (!Sgdb.key) { artState = "no API key in sgdb-key.js"; return; }
+        lookingFor = title;
+        artBusy = true;
+        var found = { hero: "", logo: "", store: [] };
+        function active() { return root.lookingFor === title; }
+        function finish(text, keep) {
+            if (keep) api.memory.set("art3:" + title, found);
+            if (!active()) return;
+            artState = text;
+            lookingFor = "";
+            artBusy = false;
+        }
+        function tryStore(why, keep) {
+            var file = g.files ? g.files.get(0) : null;
+            var id = file ? String(file.path || file.uri).replace(/^android:/, "") : "";
+            if (!/^[\w.]+$/.test(id)) { finish(why, keep); return; }
+            get("https://play.google.com/store/apps/details?id=" + id, {}, function(html) {
+                var rx = /https:\/\/play-lh\.googleusercontent\.com\/[\w\-]+=w(\d+)-h(\d+)/g, m;
+                while ((m = rx.exec(html)) && found.store.length < 2) {
+                    var url = m[0].replace(/=w\d+-h\d+$/, "=w1920-h1080");
+                    if (m[1] > 400 && found.store.indexOf(url) < 0) found.store.push(url);
+                }
+                if (active()) storeArt = found.store;
+                finish(why + ", Play Store pictures: " + found.store.length, keep);
+            }, function() { finish(why, false); });
+        }
+        if (!Sgdb.key) { tryStore("no API key in sgdb-key.js", false); return; }
         artState = "searching " + title;
+        function failed(why) { tryStore(why, false); }
         sgdb("search/autocomplete/" + encodeURIComponent(title), function(games) {
             var want = plain(title), match = null;
             // exact name first, then a longer edition name; never a random result
@@ -62,34 +94,52 @@ FocusScope {
                 if (plain(games[i].name) === want) match = games[i];
             for (var j = 0; j < games.length && !match; j++)
                 if (want.length > 3 && plain(games[j].name).indexOf(want) === 0) match = games[j];
-            if (!match) { artState = "no match for " + title; return; }
+            if (!match) { tryStore("no match for " + title, true); return; }
             var query = "?nsfw=false&humor=false&epilepsy=false&types=static";
-            function show(hero, logo) {
-                var now = gameAt(current);
-                if (now && now.title === title) { logoUrl = logo; heroUrl = hero; }
+            var waiting = 2, ok = true;
+            function part() {
+                if (--waiting > 0) return;
+                if (found.hero) finish((found.logo ? "hero and logo for " : "hero, no logo, for ") + title, ok);
+                else tryStore("no hero for " + title, ok);
             }
-            function withLogo(hero) {
-                sgdb("logos/game/" + match.id + query, function(logos) {
-                    var logo = logos.length ? logos[0].url : "";
-                    api.memory.set("art2:" + title, { hero: hero, logo: logo });
-                    artState = (logo ? "hero and logo for " : "hero, no logo, for ") + title;
-                    show(hero, logo);
-                });
-            }
-            // the 1920 wide size downloads much faster; fall back to any size
-            sgdb("heroes/game/" + match.id + query + "&dimensions=1920x620", function(small) {
-                if (small.length) { withLogo(small[0].url); return; }
-                sgdb("heroes/game/" + match.id + query, function(any) {
-                    if (any.length) withLogo(any[0].url);
-                    else root.artState = "no hero for " + title;
-                });
-            });
-        });
+            function partFailed() { ok = false; part(); }
+            // the picture and the logo load side by side
+            sgdb("heroes/game/" + match.id + query, function(list) {
+                for (var k = 0; k < list.length && !found.hero; k++)
+                    if (list[k].width === 1920) found.hero = list[k].url;   // quicker to download
+                if (!found.hero && list.length) found.hero = list[0].url;
+                if (active()) heroUrl = found.hero;
+                part();
+            }, partFailed);
+            sgdb("logos/game/" + match.id + query, function(list) {
+                if (list.length) found.logo = list[0].url;
+                if (active()) logoUrl = found.logo;
+                part();
+            }, partFailed);
+        }, failed);
     }
     Timer { id: heroDelay; interval: 400; onTriggered: root.findHero() }
-    onCurrentChanged: { heroUrl = ""; logoUrl = ""; heroDelay.restart(); }
+    onCurrentChanged: {
+        heroUrl = ""; logoUrl = ""; storeArt = []; lookingFor = ""; artBusy = false;
+        heroDelay.restart();
+    }
     onShownChanged: heroDelay.restart()
     property real selectedZoom: 1.0
+    property var zooms: ({})
+    property var newZooms: ({})
+    function rememberZoom(title, round) { newZooms[title] = round; zoomSave.restart(); }
+    Timer {
+        id: zoomSave
+        interval: 60
+        onTriggered: {
+            var all = {};
+            for (var a in root.zooms) all[a] = root.zooms[a];
+            for (var b in root.newZooms) all[b] = root.newZooms[b];
+            root.newZooms = {};
+            root.zooms = all;
+            api.memory.set("roundIcons", all);
+        }
+    }
     property real edge: unit * 9      // keeps corners and camera hole clear
 
     property int perPage: columns * rows
@@ -126,11 +176,13 @@ FocusScope {
         if (launching || !gameAt(current)) return;
         api.memory.set("current", current);
         launching = true;
+        poke(current);
         heroDelay.stop();
         if (!heroUrl) findHero();
         artDelay.start();
         giveUp.start();
     }
+    signal poke(int pos)       // makes a tile react to being pressed
     function present() {
         if (!launching || showArt) return;
         giveUp.stop();
@@ -151,8 +203,20 @@ FocusScope {
     }
     Timer {
         id: recover
-        interval: 1200
-        onTriggered: { root.launching = false; root.showArt = false; }
+        interval: 5000
+        onTriggered: root.reset()
+    }
+    // The game covers the menu. Coming back from it returns to the grid
+    function reset() {
+        recover.stop();
+        launching = false;
+        showArt = false;
+    }
+    property bool wasAway: false
+    property int appState: Qt.application.state
+    onAppStateChanged: {
+        if (appState !== Qt.ApplicationActive) wasAway = true;
+        else if (wasAway) { wasAway = false; if (recover.running) reset(); }
     }
     function toggleHidden() {
         var g = gameAt(current);
@@ -166,6 +230,7 @@ FocusScope {
     }
 
     Component.onCompleted: {
+        zooms = api.memory.get("roundIcons") || {};
         hidden = api.memory.get("hidden") || [];
         current = api.memory.get("current") || 0;
         rebuild();
@@ -197,16 +262,10 @@ FocusScope {
             GradientStop { position: 1.0; color: root.bgBottom }
         }
     }
-    // Fine horizontal stripes, drawn once
-    Canvas {
-        anchors.fill: parent
-        onPaint: {
-            var ctx = getContext("2d");
-            ctx.clearRect(0, 0, width, height);
-            ctx.fillStyle = "rgba(90,120,150,0.045)";
-            var step = Math.max(4, Math.round(height / 140));
-            for (var y = 0; y < height; y += step) ctx.fillRect(0, y, width, step / 2);
-        }
+    // Fine horizontal stripes
+    Repeater {
+        model: 70
+        Rectangle { width: root.width; height: root.height / 140; y: index * height * 2; color: "#0b5a7896" }
     }
     // Soft bubbles drifting upward
     Repeater {
@@ -288,6 +347,7 @@ FocusScope {
                     property int number: index
                     width: root.width
                     height: grid.height
+                    visible: Math.abs(number - root.page) <= 1   // skip drawing far pages
 
                     Grid {
                         anchors.centerIn: parent
@@ -316,28 +376,28 @@ FocusScope {
                                 }
                                 // Gentle bob while selected
                                 property real bob: 0
-                                transform: Translate { y: slot.selected ? slot.bob : 0 }
+                                property real pop: 1
+                                transform: [
+                                    Scale {
+                                        origin.x: slot.width / 2; origin.y: slot.height / 2
+                                        xScale: slot.pop; yScale: slot.pop
+                                    },
+                                    Translate { y: slot.selected && !root.launching ? slot.bob : 0 }
+                                ]
+                                Connections {
+                                    target: root
+                                    function onPoke(pos) { if (pos === slot.pos) popAnim.restart(); }
+                                }
+                                SequentialAnimation {
+                                    id: popAnim
+                                    NumberAnimation { target: slot; property: "pop"; to: 0.82; duration: 80; easing.type: Easing.OutQuad }
+                                    NumberAnimation { target: slot; property: "pop"; to: 1; duration: 380; easing.type: Easing.OutBack; easing.overshoot: 3 }
+                                }
                                 SequentialAnimation on bob {
                                     running: slot.selected
                                     loops: Animation.Infinite
                                     NumberAnimation { to: -root.unit * 0.7; duration: 750; easing.type: Easing.InOutSine }
                                     NumberAnimation { to: 0; duration: 750; easing.type: Easing.InOutSine }
-                                }
-                                // Blue glow when launching
-                                RectangularGlow {
-                                    id: halo
-                                    anchors.fill: parent
-                                    visible: slot.selected && root.launching
-                                    color: root.accent
-                                    cornerRadius: parent.width * 0.18 + glowRadius
-                                    glowRadius: root.unit
-                                    spread: 0.25
-                                    SequentialAnimation on glowRadius {
-                                        running: halo.visible
-                                        loops: Animation.Infinite
-                                        NumberAnimation { from: root.unit; to: root.unit * 4.5; duration: 350; easing.type: Easing.OutQuad }
-                                        NumberAnimation { to: root.unit * 2; duration: 350; easing.type: Easing.InOutQuad }
-                                    }
                                 }
                                 // Soft drop shadow
                                 Rectangle {
@@ -347,7 +407,8 @@ FocusScope {
                                     radius: width * 0.18
                                     color: "#1c23405a"
                                 }
-                                opacity: entrance
+                                opacity: entrance * (root.launching && !selected ? 0.45 : 1)
+                                Behavior on opacity { enabled: slot.entrance === 1; NumberAnimation { duration: 200 } }
                                 scale: (0.7 + 0.3 * entrance)
                                     * (tap.pressed ? 0.92 : selected ? 1.08 : 1.0)
                                 Behavior on scale { NumberAnimation { duration: 240; easing.type: Easing.OutBack } }
@@ -371,6 +432,44 @@ FocusScope {
                                         loops: Animation.Infinite
                                         NumberAnimation { from: 1; to: 0.45; duration: 700; easing.type: Easing.InOutSine }
                                         NumberAnimation { from: 0.45; to: 1; duration: 700; easing.type: Easing.InOutSine }
+                                    }
+                                }
+                                // Launch glow, with rings spreading out from the tile
+                                RectangularGlow {
+                                    id: halo
+                                    anchors.fill: parent
+                                    visible: slot.selected && root.launching
+                                    color: root.accent
+                                    cornerRadius: parent.width * 0.18 + glowRadius
+                                    spread: 0.35
+                                    SequentialAnimation on glowRadius {
+                                        running: halo.visible
+                                        loops: Animation.Infinite
+                                        NumberAnimation { from: root.unit * 3; to: root.unit * 8; duration: 380; easing.type: Easing.OutQuad }
+                                        NumberAnimation { to: root.unit * 4; duration: 380; easing.type: Easing.InOutQuad }
+                                    }
+                                }
+                                Repeater {
+                                    model: slot.selected && root.launching ? 2 : 0
+                                    Rectangle {
+                                        id: ring
+                                        property real grow: 0
+                                        anchors.centerIn: parent
+                                        width: slot.width + root.unit * (2 + 16 * grow)
+                                        height: width
+                                        radius: width * 0.2
+                                        color: "transparent"
+                                        border.color: root.accent
+                                        border.width: root.unit * 1.1
+                                        opacity: 1 - grow
+                                        SequentialAnimation {
+                                            running: true
+                                            PauseAnimation { duration: index * 380 }
+                                            NumberAnimation {
+                                                target: ring; property: "grow"; from: 0; to: 1
+                                                duration: 760; loops: Animation.Infinite; easing.type: Easing.OutQuad
+                                            }
+                                        }
                                     }
                                 }
                                 Rectangle {
@@ -419,27 +518,33 @@ FocusScope {
                                     }
                                 }
 
-                                // Checks one corner pixel: transparent means a round icon
-                                Canvas {
-                                    width: 40
-                                    height: 40
-                                    opacity: 0
-                                    property string url: slot.art
-                                    function check() {
-                                        if (!url) return;
-                                        if (isImageLoaded(url)) requestPaint();
-                                        else loadImage(url);
-                                    }
-                                    onUrlChanged: check()
-                                    onAvailableChanged: if (available) check()
-                                    onImageLoaded: requestPaint()
-                                    onPaint: {
-                                        if (!url || !isImageLoaded(url)) return;
-                                        var ctx = getContext("2d");
-                                        ctx.clearRect(0, 0, 40, 40);
-                                        ctx.drawImage(url, 0, 0, 40, 40);
-                                        var alpha = ctx.getImageData(4, 4, 1, 1).data[3];
-                                        slot.zoom = alpha < 40 ? root.circleZoom : 1.0;
+                                // Checks one corner pixel: transparent means a round icon.
+                                // The result is remembered, so each icon is measured once
+                                Loader {
+                                    property string title: slot.game ? slot.game.title : ""
+                                    property var known: root.zooms[title]
+                                    onKnownChanged: if (known !== undefined) slot.zoom = known ? root.circleZoom : 1
+                                    active: title !== "" && known === undefined && picture.status === Image.Ready
+                                    sourceComponent: Canvas {
+                                        width: 40
+                                        height: 40
+                                        opacity: 0
+                                        property string url: slot.art
+                                        function check() {
+                                            if (!url || !available) return;
+                                            if (isImageLoaded(url)) requestPaint();
+                                            else loadImage(url);
+                                        }
+                                        Component.onCompleted: check()
+                                        onAvailableChanged: check()
+                                        onImageLoaded: requestPaint()
+                                        onPaint: {
+                                            if (!url || !slot.game || !isImageLoaded(url)) return;
+                                            var ctx = getContext("2d");
+                                            ctx.clearRect(0, 0, 40, 40);
+                                            ctx.drawImage(url, 0, 0, 40, 40);
+                                            root.rememberZoom(slot.game.title, ctx.getImageData(4, 4, 1, 1).data[3] < 40);
+                                        }
                                     }
                                 }
 
@@ -456,7 +561,7 @@ FocusScope {
                                     enabled: slot.game !== null
                                     onClicked: {
                                         if (slot.selected) root.start();
-                                        else root.current = slot.pos;
+                                        else { root.current = slot.pos; root.poke(slot.pos); }
                                     }
                                 }
                             }
@@ -575,15 +680,16 @@ FocusScope {
         }
     }
 
-    // Temporary status line for troubleshooting
+    // Status line for troubleshooting
     Text {
+        visible: root.showStatus
         anchors { right: parent.right; rightMargin: root.edge; top: parent.top; topMargin: unit * 2 }
         width: parent.width * 0.18
         horizontalAlignment: Text.AlignRight
         wrapMode: Text.Wrap
         color: root.textColor
         font.pixelSize: unit * 2.2
-        text: "v1.7 art: " + root.artState + (root.artReady ? " (ready)" : "")
+        text: "v1.8 art: " + root.artState + (root.artReady ? " (ready)" : "")
     }
 
     // Blocks touches while a game is starting
@@ -616,7 +722,17 @@ FocusScope {
 
         Timer {
             interval: 150; repeat: true; running: root.launching
-            onTriggered: splash.pick()
+            onTriggered: {
+                splash.pick();
+                // nothing left to wait for, so do not keep the player waiting
+                if (!artDelay.running && !root.artReady && !root.artBusy && !splash.loading())
+                    root.present();
+            }
+        }
+        function loading() {
+            for (var i = 0; i < arts.count; i++)
+                if (arts.itemAt(i) && arts.itemAt(i).status === Image.Loading) return true;
+            return false;
         }
 
         function listArt(g) {
@@ -625,6 +741,7 @@ FocusScope {
             var list = [String(Qt.resolvedUrl("art/" + name + ".jpg")),
                         String(Qt.resolvedUrl("art/" + name + ".png"))];
             if (root.heroUrl) list.push(root.heroUrl);
+            list = list.concat(root.storeArt);
             var web = [g.assets.screenshot, g.assets.background];
             for (var i = 0; i < web.length; i++)
                 if (web[i])   // ask Google for a larger copy
