@@ -16,12 +16,14 @@ adb shell am start -a android.settings.SETTINGS >/dev/null; sleep 4
 play "$reg$(d 2500)$(press 316)$(d 3000)"; sleep 2; echo "RES service off, home button -> $(top)"
 adb shell settings put secure enabled_accessibility_services $S; adb shell settings put secure accessibility_enabled 1; sleep 4
 adb shell dumpsys accessibility | grep -iE "Bound services|Crashed" | cut -c1-250 | sed 's/^/RES /'
-for n in 1 2 3; do
+adb logcat -c
+for n in 1 2 3 4 5 6; do
   adb shell am start -a android.settings.SETTINGS >/dev/null; sleep 4; B=$(top)
   play "$reg$(d 2500)$(press 304)$(d 1500)"; sleep 1; M=$(top)
   adb shell am start -a android.settings.SETTINGS >/dev/null; sleep 3
-  play "$reg$(d 2500)$(press 316)$(d 3000)"; sleep 2; echo "RES on #$n: before $B | A button -> $M | home button -> $(top)"
+  adb shell log -t TTMARK "home press $n"; play "$reg$(d 2500)$(press 316)$(d 5000)"; echo "RES on #$n: before $B | A button -> $M | home button -> $(top)"
 done
+adb logcat -d -v time | grep -E "TTMARK|START u0|Background activity|Displayed|BackgroundActivityStart|AccessibilityManagerService|AccessibilityInputFilter|InputReader.*Test Pad|EventHub.*Test Pad|KeyEventDispatcher|PhoneWindowManager|ANR|isn.t resp" | grep -v uinput | cut -c1-260 | sed 's/^/RES tl /'
 adb shell am force-stop $SET
 P=$(adb shell pidof $PKG | tr -d '\r'); adb shell kill -9 $P; sleep 2
 adb shell am start -a android.settings.SETTINGS >/dev/null; sleep 4
