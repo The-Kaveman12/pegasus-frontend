@@ -40,7 +40,7 @@ FocusScope {
     property real musicFade: launching ? 0 : 1
     Behavior on musicFade { NumberAnimation { duration: 700 } }
     onMusicFadeChanged: syncMusic()
-    onInBackgroundChanged: syncMusic()
+    onInBackgroundChanged: { console.log("TT background", inBackground, "state", appState); syncMusic(); }
     function syncMusic() {
         var want = music.status === SoundEffect.Ready && musicFade > 0 && !inBackground;
         if (want && !music.playing) music.play();
