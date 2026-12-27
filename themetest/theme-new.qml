@@ -1,5 +1,6 @@
 import QtQuick 2.8
 import QtGraphicalEffects 1.0
+import QtMultimedia 5.8
 import "sgdb-key.js" as Sgdb
 
 FocusScope {
@@ -13,6 +14,8 @@ FocusScope {
     property color bgBottom: "#dce6ee"
     property color textColor: "#4a525c"
     property real circleZoom: 1.29  // how far round icons are enlarged to fill a tile
+    property real moveVolume: 0.6    // cursor sound, 0 (off) to 1
+    property real selectVolume: 0.8  // start sound, 0 (off) to 1
     property bool showStatus: false  // set to true to troubleshoot missing art
     // ------------------------------------------------------
 
@@ -20,6 +23,15 @@ FocusScope {
     FontLoader { id: customFont; source: "font.ttf" }
     property string fontName: customFont.status === FontLoader.Ready ? customFont.name : "sans-serif"
     property bool launching: false
+
+    // Sounds: replace the files in the sounds folder to change them
+    SoundEffect { id: moveSound; source: "sounds/move.wav"; volume: root.moveVolume }
+    SoundEffect { id: selectSound; source: "sounds/select.wav"; volume: root.selectVolume }
+    function goTo(pos) {
+        if (launching || pos === current || pos < 0 || pos >= shown.length) return;
+        current = pos;
+        if (moveVolume > 0) moveSound.play();
+    }
     property bool showArt: false
 
     // ---- SteamGridDB art -----------------------------------
@@ -164,18 +176,18 @@ FocusScope {
         current = Math.max(0, Math.min(current, list.length - 1));
     }
     function move(step) {
-        var next = current + step;
-        if (next >= 0 && next < shown.length) current = next;
+        goTo(current + step);
     }
     function turnPage(dir) {
         var p = page + dir;
         if (p >= 0 && p < pages)
-            current = Math.min(current + dir * perPage, shown.length - 1);
+            goTo(Math.min(current + dir * perPage, shown.length - 1));
     }
     function start() {
         if (launching || !gameAt(current)) return;
         api.memory.set("current", current);
         launching = true;
+        if (selectVolume > 0) selectSound.play();
         poke(current);
         heroDelay.stop();
         if (!heroUrl) findHero();
@@ -240,10 +252,14 @@ FocusScope {
 
     onLaunchingChanged: console.log("TT launching", launching)
     onShowArtChanged: console.log("TT showArt", showArt)
-    onArtStateChanged: console.log("TT art", artState)
-    Component.onDestruction: console.log("TT theme destroyed")
+    Connections { target: moveSound
+        function onPlayingChanged() { console.log("TT move playing", moveSound.playing) }
+        function onStatusChanged() { console.log("TT move status", moveSound.status) } }
+    Connections { target: selectSound
+        function onPlayingChanged() { console.log("TT select playing", selectSound.playing) }
+        function onStatusChanged() { console.log("TT select status", selectSound.status) } }
     Component.onCompleted: {
-        console.log("TT theme ready, apps", api.allGames.count);
+        console.log("TT theme ready, sounds", moveSound.status, selectSound.status);
         zooms = api.memory.get("roundIcons") || {};
         hidden = api.memory.get("hidden") || [];
         current = api.memory.get("current") || 0;
@@ -573,7 +589,7 @@ FocusScope {
                                     enabled: slot.game !== null
                                     onClicked: {
                                         if (slot.selected) root.start();
-                                        else { root.current = slot.pos; root.poke(slot.pos); }
+                                        else { root.goTo(slot.pos); root.poke(slot.pos); }
                                     }
                                 }
                             }
@@ -701,7 +717,7 @@ FocusScope {
         wrapMode: Text.Wrap
         color: root.textColor
         font.pixelSize: unit * 2.2
-        text: "v1.8 art: " + root.artState + (root.artReady ? " (ready)" : "")
+        text: "v1.9 art: " + root.artState + (root.artReady ? " (ready)" : "")
     }
 
     // Blocks touches while a game is starting
