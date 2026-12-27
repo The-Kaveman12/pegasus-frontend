@@ -74,6 +74,23 @@ public class MainActivity extends org.qtproject.qt5.android.bindings.QtActivity 
     }
 
 
+    // Shows the code of controller buttons that Pegasus has no use for,
+    // which helps to find out what a vendor specific button sends
+    @Override
+    public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        final int code = event.getKeyCode();
+        final boolean from_gamepad = event.isFromSource(android.view.InputDevice.SOURCE_GAMEPAD);
+        final boolean common = android.view.KeyEvent.isGamepadButton(code) && code != android.view.KeyEvent.KEYCODE_BUTTON_MODE
+            || code >= android.view.KeyEvent.KEYCODE_DPAD_UP && code <= android.view.KeyEvent.KEYCODE_DPAD_CENTER
+            || code == android.view.KeyEvent.KEYCODE_BACK;
+        if (from_gamepad && !common && event.getAction() == android.view.KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+            final String text = "Controller button: code " + code + ", scan " + event.getScanCode();
+            android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show();
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+
     public static App[] appList() {
         Intent intent = new Intent(Intent.ACTION_MAIN, null);
         intent.addCategory(Intent.CATEGORY_LAUNCHER);

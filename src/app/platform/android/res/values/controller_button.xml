@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="controller_button_label">Pegasus controller button</string>
+    <string name="controller_button_description">Opens Pegasus when you press the home button of a connected controller, such as the Nexus button on a Razer Kishi. It only listens while a controller is attached, and it cannot read your screen.</string>
+</resources>
