@@ -943,6 +943,7 @@ FocusScope {
         property var items: []
         property var matches: []
         property int match: 0
+        property var bad: ({})         // pictures that did not load
         property int request: 0        // answers to older questions are ignored
         visible: opacity > 0
         opacity: open ? 1 : 0
@@ -1019,7 +1020,7 @@ FocusScope {
         }
         function choose(n) {
             var item = items[n];
-            if (!item) return;
+            if (!item || bad[item.url]) return;
             if (item.kind === "own") {
                 if (!root.askPhone(title)) note = "This needs the newer Pegasus app";
                 return;
@@ -1031,7 +1032,7 @@ FocusScope {
 
         Keys.onPressed: {
             var k = api.keys;
-            if (k.isCancel(event)) { event.accepted = true; if (!event.isAutoRepeat) close(); }
+            if (k.isCancel(event) || event.key === Qt.Key_Back) { event.accepted = true; if (!event.isAutoRepeat) close(); }
             else if (k.isAccept(event)) { event.accepted = true; if (!event.isAutoRepeat) choose(choices.currentIndex); }
             else if (k.isNextPage(event)) { event.accepted = true; load(match + 1); }
             else if (k.isPrevPage(event)) { event.accepted = true; load(match - 1); }
@@ -1098,19 +1099,22 @@ FocusScope {
                     width: choices.cellWidth
                     height: choices.cellHeight
                     property bool selected: GridView.isCurrentItem
+                    Rectangle {      // highlight ring
+                        anchors { fill: parent; margins: unit * 0.3 }
+                        radius: width * 0.18
+                        color: root.accent
+                        visible: choice.selected
+                    }
                     Rectangle {
                         anchors { fill: parent; margins: unit * 1.2 }
                         radius: width * 0.16
                         color: "white"
-                        border.width: choice.selected ? unit * 0.9 : 1
-                        border.color: choice.selected ? root.accent : "#22000000"
-                        scale: choice.selected ? 1.03 : 1
-                        Behavior on scale { NumberAnimation { duration: 120 } }
                         Image {
                             id: preview
                             anchors { fill: parent; margins: parent.width * 0.1; bottomMargin: parent.width * (caption.text ? 0.26 : 0.1) }
                             source: modelData.thumb || modelData.url || ""
                             sourceSize { width: 256; height: 256 }
+                            onStatusChanged: if (status === Image.Error && modelData.kind === "web") picker.bad[modelData.url] = true
                             fillMode: Image.PreserveAspectFit
                             asynchronous: true
                         }
