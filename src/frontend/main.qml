@@ -232,7 +232,7 @@ Window {
         stage: Internal.scanner.stage
 
         function hideMaybe() {
-            if (focus && !dataLoading && !skinLoading) {
+            if (focus && introDone && !dataLoading && !skinLoading) {
                 content.focus = true;
                 Internal.scanner.reset();
             }
@@ -240,5 +240,6 @@ Window {
 
         onSkinLoadingChanged: hideMaybe()
         onDataLoadingChanged: hideMaybe()
+        onIntroDoneChanged: hideMaybe()
     }
 }

@@ -58,6 +58,14 @@ public class MainActivity extends org.qtproject.qt5.android.bindings.QtActivity 
     @Override
     protected void onStart() {
         super.onStart();
+
+        // Draw into the camera cutout instead of leaving a black bar
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            android.view.WindowManager.LayoutParams params = getWindow().getAttributes();
+            params.layoutInDisplayCutoutMode =
+                android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(params);
+        }
         m_self = this;
         m_pm = getPackageManager();
 

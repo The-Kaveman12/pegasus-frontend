@@ -1,5 +1,6 @@
 // Pegasus Frontend
 // Copyright (C) 2017-2018  Mátyás Mustoha
+// Modified 2026: light text-only splash screen
 //
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU General Public License as published by
@@ -15,101 +16,90 @@
 // along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 
-import QtQuick 2.0
+import QtQuick 2.8
 
 
 Rectangle {
     id: root
-    color: "#222"
     anchors.fill: parent
+    gradient: Gradient {
+        GradientStop { position: 0.0; color: "#fafbfc" }
+        GradientStop { position: 1.0; color: "#dfe4ea" }
+    }
 
     property real progress: 0
     property bool showDataProgressText: true
     property alias stage: gameCounter.text
 
+    // Stays false until the intro has had time to play
+    property bool introDone: false
+
     Behavior on progress { NumberAnimation {} }
 
+    FontLoader { id: nunito; source: "assets/Nunito-Splash.ttf" }
 
-    Image {
-        id: logo
-        source: "assets/logo.png"
-        width: Math.min(parent.width, parent.height)
-        fillMode: Image.PreserveAspectFit
-        verticalAlignment: Image.AlignBottom
+    Timer {
+        interval: 1800
+        running: root.visible
+        onTriggered: root.introDone = true
+    }
 
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top
-        anchors.bottom: parent.verticalCenter
-        anchors.bottomMargin: vpx(-45)
+    Row {
+        id: word
+        anchors.centerIn: parent
+        anchors.verticalCenterOffset: vpx(-30)
+        spacing: vpx(4)
+
+        Repeater {
+            model: ["P", "e", "g", "a", "s", "u", "s"]
+
+            Item {
+                width: letter.width
+                height: letter.height
+
+                Text {
+                    id: letter
+                    text: modelData
+                    color: "#4a525c"
+                    font.family: nunito.name
+                    font.pixelSize: vpx(120)
+                    opacity: 0
+                    y: vpx(40)
+                    scale: 0.6
+
+                    SequentialAnimation {
+                        running: root.visible
+                        PauseAnimation { duration: 80 * index }
+                        ParallelAnimation {
+                            NumberAnimation { target: letter; property: "opacity"; to: 1; duration: 260 }
+                            NumberAnimation { target: letter; property: "scale"; to: 1; duration: 460; easing.type: Easing.OutBack }
+                            NumberAnimation { target: letter; property: "y"; to: 0; duration: 460; easing.type: Easing.OutBack }
+                        }
+                        // a quick accent-colored ripple once the word is in
+                        PauseAnimation { duration: 420 }
+                        ColorAnimation { target: letter; property: "color"; to: "#22b5e8"; duration: 160 }
+                        ColorAnimation { target: letter; property: "color"; to: "#4a525c"; duration: 320 }
+                    }
+                }
+            }
+        }
     }
 
     Rectangle {
-        id: progressRoot
-
-        property int padding: vpx(5)
-
-        width: logo.width * 0.94
-        height: vpx(30)
-        radius: vpx(10)
-        color: "#181818"
-
-        anchors.top: logo.bottom
-        anchors.topMargin: height * 1.0
+        id: track
+        anchors.top: word.bottom
+        anchors.topMargin: vpx(24)
         anchors.horizontalCenter: parent.horizontalCenter
-        clip: true
+        width: word.width
+        height: vpx(10)
+        radius: height / 2
+        color: "#22000000"
 
-        Image {
-            source: "assets/pbar.png"
-
-            property int animatedWidth: 0
-            width: parent.width + animatedWidth
-            height: parent.height - progressRoot.padding * 2
-
-            fillMode: Image.Tile
-            horizontalAlignment: Image.AlignLeft
-
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.right: parent.right
-            anchors.rightMargin: parent.width * (1.0 - root.progress)
-
-            SequentialAnimation on animatedWidth {
-                loops: Animation.Infinite
-                PropertyAnimation { duration: 500; to: vpx(68) }
-                PropertyAnimation { duration: 0; to: 0 }
-            }
-
-
-            Image {
-                source: "assets/pbar-right.png"
-                anchors.top: parent.top
-                anchors.bottom: parent.bottom
-                anchors.right: parent.right
-                fillMode: Image.PreserveAspectFit
-            }
-        }
-
-        Image {
-            source: "assets/pbar-left.png"
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            anchors.left: parent.left
-            fillMode: Image.PreserveAspectFit
-        }
-        Image {
-            source: "assets/pbar-right.png"
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            anchors.right: parent.right
-            fillMode: Image.PreserveAspectFit
-        }
         Rectangle {
-            // inner border above the image
-            anchors.fill: parent
-            color: "transparent"
-
-            radius: vpx(10)
-            border.width: parent.padding
-            border.color: parent.color
+            height: parent.height
+            radius: height / 2
+            color: "#22b5e8"
+            width: Math.max(height, parent.width * Math.min(1, root.progress))
         }
     }
 
@@ -117,14 +107,12 @@ Rectangle {
         id: gameCounter
         visible: showDataProgressText
 
-        color: "#999"
-        font.pixelSize: vpx(16)
-        font.family: global.fonts.sans
-        font.italic: true
+        color: "#7a838e"
+        font.pixelSize: vpx(18)
+        font.family: nunito.name
 
-        anchors.top: progressRoot.bottom
-        anchors.topMargin: vpx(8)
-        anchors.right: progressRoot.right
-        anchors.rightMargin: vpx(5)
+        anchors.top: track.bottom
+        anchors.topMargin: vpx(12)
+        anchors.horizontalCenter: parent.horizontalCenter
     }
 }

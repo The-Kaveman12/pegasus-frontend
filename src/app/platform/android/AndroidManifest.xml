@@ -19,7 +19,7 @@
             android:label="Pegasus"
             android:screenOrientation="userLandscape"
             android:launchMode="singleTop"
-            android.theme="@style/PegasusMain">
+            android:theme="@style/PegasusMain">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
