@@ -30,12 +30,13 @@ jobs:
           curl -sL ${TOOLS_URL}/openssl-111t_android.tar.xz | tar xJf - -C /opt/
           sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg imagemagick >/dev/null
       - env:
-          BUILDOPTS: ANDROID_ABIS=x86_64 FORCE_QT_PNG=1
+          BUILDOPTS: ANDROID_ABIS=x86_64
           ANDROID_NDK: ${{ steps.ndk.outputs.ndk-path }}
           ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
           ANDROID_NDK_LATEST_HOME: ${{ steps.ndk.outputs.ndk-path }}
         run: |
+          sed -i "/ENABLE_APNG/d" .circleci/build.sh
           .circleci/build.sh > build.txt 2>&1 || (tail -40 build.txt; exit 1)
           /opt/qt51510_android/bin/androiddeployqt --input src/app/android-pegasus-fe-deployment-settings.json --output $PWD/installdir --android-platform android-31 --gradle > pack.txt 2>&1 || (tail -40 pack.txt; exit 1)
           cp installdir/build/outputs/apk/debug/installdir-debug.apk tt/app.apk
