@@ -124,6 +124,12 @@ public class PickIconActivity extends Activity {
     private static void save(Bitmap bitmap, File dest) throws IOException {
         final File dir = dest.getParentFile();
         dir.mkdirs();
+        try {
+            new File(dir, ".nomedia").createNewFile(); // keeps icons out of the photo gallery
+        }
+        catch (IOException e) {
+            Log.w("PickIcon", "could not hide icons from the gallery", e);
+        }
         final File part = new File(dir, dest.getName() + ".part");
         try (FileOutputStream out = new FileOutputStream(part)) {
             if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out))
