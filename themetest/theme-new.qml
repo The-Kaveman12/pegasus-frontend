@@ -40,14 +40,14 @@ FocusScope {
     property real musicFade: launching ? 0 : 1
     Behavior on musicFade { NumberAnimation { duration: 700 } }
     onMusicFadeChanged: syncMusic()
-    onInBackgroundChanged: { console.log("TT background", inBackground, "state", appState); syncMusic(); }
+    onInBackgroundChanged: syncMusic()
     function syncMusic() {
         var want = music.status === SoundEffect.Ready && musicFade > 0 && !inBackground;
         if (want && !music.playing) music.play();
         else if (!want && music.playing) music.stop();
     }
     function goTo(pos) {
-        if (launching || pos === current || pos < 0 || pos >= shown.length) return;
+        if (launching || picker.open || pos === current || pos < 0 || pos >= shown.length) return;
         current = pos;
         if (moveVolume > 0) moveSound.play();
     }
@@ -156,6 +156,46 @@ FocusScope {
     }
     onShownChanged: heroDelay.restart()
     property real selectedZoom: 1.0
+    // Pictures chosen by the player, by game title
+    property var icons: ({})
+    function stockIcon(g) {
+        return g ? String(g.assets.tile || g.assets.boxFront || g.assets.poster || g.assets.logo
+            || g.assets.steam || g.assets.banner || "") : "";
+    }
+    function setIcon(title, url) {
+        var all = {};
+        for (var t in icons) if (t !== title) all[t] = icons[t];
+        if (url) all[title] = url;
+        icons = all;
+        api.memory.set("icons", all);
+    }
+    // A picture from the phone is copied to a file by the app, and picked up here
+    function askPhone(title) {
+        var file = String(Qt.resolvedUrl("icons/" + Qt.md5(title) + "-" + Date.now() + ".png"));
+        api.memory.set("pendingIcon", { title: title, file: file });
+        var path = decodeURIComponent(file.replace(/^file:\/\//, ""));
+        return Qt.openUrlExternally("pegasus-pick-icon://pick?dest=" + encodeURIComponent(path));
+    }
+    function checkPhone() {
+        var p = api.memory.get("pendingIcon");
+        if (p && p.file) { probe.title = p.title; probe.source = p.file; }
+    }
+    Image {
+        id: probe
+        property string title
+        visible: false
+        asynchronous: true
+        onStatusChanged: {
+            if (status !== Image.Ready && status !== Image.Error) return;
+            if (status === Image.Ready) {
+                root.setIcon(title, String(source));
+                picker.close();
+            }
+            api.memory.set("pendingIcon", {});
+            source = "";
+        }
+    }
+
     property var zooms: ({})
     property var newZooms: ({})
     function rememberZoom(title, round) { newZooms[title] = round; zoomSave.restart(); }
@@ -203,7 +243,7 @@ FocusScope {
             goTo(Math.min(current + dir * perPage, shown.length - 1));
     }
     function start() {
-        if (launching || !gameAt(current)) return;
+        if (launching || picker.open || !gameAt(current)) return;
         api.memory.set("current", current);
         launching = true;
         if (selectVolume > 0) selectSound.play();
@@ -249,6 +289,7 @@ FocusScope {
     onAppStateChanged: {
         if (appState === Qt.ApplicationActive) {
             if (wasAway && launching && recover.running) reset();
+            if (wasAway) checkPhone();
             wasAway = snap = false;
             return;
         }
@@ -269,13 +310,16 @@ FocusScope {
         rebuild();
     }
 
+    onIconsChanged: console.log("TT icons", JSON.stringify(icons))
     onLaunchingChanged: console.log("TT launching", launching)
-    Connections { target: music
-        function onPlayingChanged() { console.log("TT music playing", music.playing, "fade", musicFade.toFixed(2), "state", appState) }
-        function onStatusChanged() { console.log("TT music status", music.status) } }
+    Connections { target: picker
+        function onOpenChanged() { console.log("TT picker open", picker.open, "root focus", root.activeFocus) }
+        function onNoteChanged() { console.log("TT note", picker.note) }
+        function onItemsChanged() { console.log("TT items", picker.items.length) } }
     Component.onCompleted: {
-        console.log("TT theme ready, music", music.status);
         zooms = api.memory.get("roundIcons") || {};
+        icons = api.memory.get("icons") || {};
+        checkPhone();
         hidden = api.memory.get("hidden") || [];
         current = api.memory.get("current") || 0;
         rebuild();
@@ -291,6 +335,7 @@ FocusScope {
         if (api.keys.isAccept(event)) { event.accepted = true; start(); }
         else if (api.keys.isNextPage(event)) { event.accepted = true; turnPage(1); }
         else if (api.keys.isPrevPage(event)) { event.accepted = true; turnPage(-1); }
+        else if (api.keys.isPageDown(event)) { event.accepted = true; picker.show(); }
         else if (api.keys.isDetails(event)) { event.accepted = true; toggleHidden(); }
         else if (api.keys.isFilters(event)) {
             event.accepted = true;
@@ -408,10 +453,14 @@ FocusScope {
                                 property int pos: sheet.number * root.perPage + index
                                 property var game: root.shown.length >= 0 ? root.gameAt(pos) : null
                                 property bool selected: game !== null && pos === root.current
-                                property string art: game ? String(game.assets.tile || game.assets.boxFront
-                                    || game.assets.poster || game.assets.logo || game.assets.steam
-                                    || game.assets.banner || "") : ""
-                                property real zoom: 1.0
+                                property string stock: root.stockIcon(game)
+                                property string chosen: game ? (root.icons[game.title] || "") : ""
+                                property bool broken: false     // could not load, e.g. offline
+                                onChosenChanged: broken = false
+                                property bool custom: chosen !== "" && !broken
+                                property string art: custom ? chosen : stock
+                                property var known: game ? root.zooms[game.title] : undefined
+                                property real zoom: !custom && known ? root.circleZoom : 1
                                 property real entrance: 0
 
                                 z: selected ? 1 : 0
@@ -545,6 +594,7 @@ FocusScope {
                                         width: parent.width * slot.zoom
                                         height: parent.height * slot.zoom
                                         source: slot.art
+                                        onStatusChanged: if (status === Image.Error && slot.custom) slot.broken = true
                                         fillMode: Image.PreserveAspectCrop
                                         asynchronous: true
                                         smooth: true
@@ -564,15 +614,13 @@ FocusScope {
                                 // Checks one corner pixel: transparent means a round icon.
                                 // The result is remembered, so each icon is measured once
                                 Loader {
-                                    property string title: slot.game ? slot.game.title : ""
-                                    property var known: root.zooms[title]
-                                    onKnownChanged: if (known !== undefined) slot.zoom = known ? root.circleZoom : 1
-                                    active: title !== "" && known === undefined && picture.status === Image.Ready
+                                    active: slot.game !== null && !slot.custom && slot.known === undefined
+                                        && picture.status === Image.Ready
                                     sourceComponent: Canvas {
                                         width: 40
                                         height: 40
                                         opacity: 0
-                                        property string url: slot.art
+                                        property string url: slot.stock
                                         function check() {
                                             if (!url || !available) return;
                                             if (isImageLoaded(url)) requestPaint();
@@ -602,6 +650,7 @@ FocusScope {
                                     id: tap
                                     anchors.fill: parent
                                     enabled: slot.game !== null
+                                    onPressAndHold: { root.goTo(slot.pos); root.poke(slot.pos); picker.show(); }
                                     onClicked: {
                                         if (slot.selected) root.start();
                                         else { root.goTo(slot.pos); root.poke(slot.pos); }
@@ -677,12 +726,13 @@ FocusScope {
                     { key: "A", tint: "#3ba935", label: "Start" },
                     { key: "B", tint: "#e0433c", label: "Menu" },
                     { key: "X", tint: "#1f87d8", label: root.showHidden ? "Unhide" : "Hide" },
-                    { key: "Y", tint: "#e5a50a", label: root.showHidden ? "Back" : "Hidden" }
+                    { key: "Y", tint: "#e5a50a", label: root.showHidden ? "Back" : "Hidden" },
+                    { key: "RT", tint: "#6b7683", label: "Icon" }
                 ]
                 Row {
                     spacing: unit
                     Rectangle {
-                        width: unit * 4.6; height: width; radius: width / 2
+                        width: unit * (modelData.key.length > 1 ? 7 : 4.6); height: unit * 4.6; radius: height / 2
                         gradient: Gradient {
                             GradientStop { position: 0; color: Qt.lighter(modelData.tint, 1.25) }
                             GradientStop { position: 1; color: modelData.tint }
@@ -732,7 +782,7 @@ FocusScope {
         wrapMode: Text.Wrap
         color: root.textColor
         font.pixelSize: unit * 2.2
-        text: "v1.10 art: " + root.artState + (root.artReady ? " (ready)" : "")
+        text: "v1.11 art: " + root.artState + (root.artReady ? " (ready)" : "")
     }
 
     // Blocks touches while a game is starting
@@ -749,8 +799,7 @@ FocusScope {
         Behavior on opacity { enabled: !root.snap; NumberAnimation { duration: 350 } }
 
         property var game: root.gameAt(root.current)
-        property string icon: game ? String(game.assets.tile || game.assets.boxFront
-            || game.assets.poster || game.assets.logo || "") : ""
+        property string icon: game ? (root.icons[game.title] || root.stockIcon(game)) : ""
         property var candidates: listArt(game)
         property int best: -1
         property bool hasArt: best >= 0
@@ -878,6 +927,245 @@ FocusScope {
                 style: Text.Outline
                 styleColor: "#80000000"
                 font { family: root.fontName; pixelSize: unit * 10; bold: true }
+            }
+        }
+    }
+
+    // Icon picker
+    FocusScope {
+        id: picker
+        anchors.fill: parent
+        z: 8
+        property bool open: false
+        property string title
+        property string stock
+        property string note
+        property var items: []
+        property var matches: []
+        property int match: 0
+        property int request: 0        // answers to older questions are ignored
+        visible: opacity > 0
+        opacity: open ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 180 } }
+
+        function show() {
+            var g = root.gameAt(root.current);
+            if (!g || root.launching || open) return;
+            title = g.title;
+            stock = root.stockIcon(g);
+            matches = [];
+            open = true;
+            forceActiveFocus();
+            clear();
+            if (!Sgdb.key) { note = "Add your SteamGridDB key to sgdb-key.js to see more icons"; return; }
+            search([title, title.replace(/\s*[:(\u2013\u2014|].*$|\s+-\s.*$/, "")]);
+        }
+        function close() {
+            request++;
+            open = false;
+            focus = false;
+            root.forceActiveFocus();
+        }
+        function clear() {
+            request++;
+            items = [{ kind: "own" }, { kind: "stock", url: stock }];
+            choices.currentIndex = 0;
+        }
+        function search(names) {
+            var mine = request, name = names[0];
+            note = "Searching SteamGridDB\u2026";
+            root.sgdb("search/autocomplete/" + encodeURIComponent(name), function(games) {
+                if (mine !== request) return;
+                if (!games.length && names.length > 1 && names[1] && names[1] !== name) { search([names[1]]); return; }
+                if (!games.length) { note = "SteamGridDB does not know this game"; return; }
+                // same name first, then names that start the same, then the rest
+                var want = root.plain(name);
+                function rank(g) {
+                    var p = root.plain(g.name);
+                    return p === want ? 0 : want && p.indexOf(want) === 0 ? 1 : 2;
+                }
+                var sorted = [0, 1, 2].map(function(r) { return games.filter(function(g) { return rank(g) === r; }); });
+                matches = sorted[0].concat(sorted[1], sorted[2]).slice(0, 10);
+                load(0);
+            }, function(why) { if (mine === request) note = "SteamGridDB: " + why; });
+        }
+        function load(n) {
+            if (n < 0 || n >= matches.length) return;
+            match = n;
+            clear();
+            var mine = request, waiting = 2, problem = "";
+            var name = matches[n].name + (matches.length > 1 ? "  (" + (n + 1) + " of " + matches.length + ")" : "");
+            note = "Loading " + name + "\u2026";
+            function add(list) {
+                if (mine !== request) return;
+                var more = list.map(function(e) {
+                    var big = !e.width || Math.max(e.width, e.height) > 512;
+                    return { kind: "web", url: big && e.thumb ? e.thumb : e.url, thumb: e.thumb || e.url };
+                });
+                var at = choices.currentIndex;
+                items = items.concat(more);
+                choices.currentIndex = at;
+                done();
+            }
+            function failed(why) { if (mine === request) { problem = why; done(); } }
+            function done() {
+                if (--waiting > 0) return;
+                note = items.length > 2 ? name : problem ? "SteamGridDB: " + problem : "No icons for " + name;
+            }
+            var query = "?nsfw=false&humor=false&epilepsy=false&types=static";
+            var id = matches[n].id;
+            root.sgdb("grids/game/" + id + query + "&dimensions=512x512,1024x1024", add, failed);
+            root.sgdb("icons/game/" + id + query, add, failed);
+        }
+        function choose(n) {
+            var item = items[n];
+            if (!item) return;
+            if (item.kind === "own") {
+                if (!root.askPhone(title)) note = "This needs the newer Pegasus app";
+                return;
+            }
+            root.setIcon(title, item.kind === "stock" ? "" : item.url);
+            close();
+            root.poke(root.current);
+        }
+
+        Keys.onPressed: {
+            var k = api.keys;
+            if (k.isCancel(event)) { event.accepted = true; if (!event.isAutoRepeat) close(); }
+            else if (k.isAccept(event)) { event.accepted = true; if (!event.isAutoRepeat) choose(choices.currentIndex); }
+            else if (k.isNextPage(event)) { event.accepted = true; load(match + 1); }
+            else if (k.isPrevPage(event)) { event.accepted = true; load(match - 1); }
+            else if (k.isDetails(event) || k.isFilters(event) || k.isPageUp(event) || k.isPageDown(event)
+                     || event.key === Qt.Key_Up || event.key === Qt.Key_Down
+                     || event.key === Qt.Key_Left || event.key === Qt.Key_Right) event.accepted = true;
+        }
+
+        Rectangle { anchors.fill: parent; color: "#90304050" }
+        MouseArea { anchors.fill: parent; onClicked: picker.close() }
+
+        Rectangle {
+            id: panel
+            anchors.centerIn: parent
+            width: Math.min(parent.width - root.edge * 2, unit * 170)
+            height: unit * 88
+            radius: unit * 5
+            color: "#f4f8fb"
+            scale: picker.open ? 1 : 0.9
+            Behavior on scale { NumberAnimation { duration: 240; easing.type: Easing.OutBack } }
+            MouseArea { anchors.fill: parent }   // keeps taps from closing the panel
+
+            Text {
+                id: pickerTitle
+                anchors { left: parent.left; top: parent.top; margins: unit * 4 }
+                width: parent.width - unit * 22
+                text: "Icon for " + picker.title
+                elide: Text.ElideRight
+                color: root.textColor
+                font { family: root.fontName; pixelSize: unit * 5; bold: true }
+            }
+            Text {
+                anchors { left: pickerTitle.left; top: pickerTitle.bottom; topMargin: unit * 0.5 }
+                width: pickerTitle.width
+                text: picker.note
+                elide: Text.ElideRight
+                color: "#7a838e"
+                font { family: root.fontName; pixelSize: unit * 3 }
+            }
+            Rectangle {
+                anchors { right: parent.right; top: parent.top; margins: unit * 3 }
+                width: unit * 9; height: width; radius: width / 2
+                color: "white"
+                Text { anchors.centerIn: parent; text: "\u00d7"; color: root.accent; font { pixelSize: unit * 7; bold: true } }
+                MouseArea { anchors.fill: parent; onClicked: picker.close() }
+            }
+
+            GridView {
+                id: choices
+                anchors {
+                    left: parent.left; right: parent.right; top: parent.top; bottom: hints.top
+                    leftMargin: unit * 4; rightMargin: unit * 2; topMargin: unit * 17; bottomMargin: unit * 2
+                }
+                clip: true
+                focus: true
+                property int across: Math.max(3, Math.floor(width / (unit * 21)))
+                cellWidth: Math.floor(width / across)
+                cellHeight: cellWidth
+                cacheBuffer: cellHeight
+                model: picker.items
+                onCurrentIndexChanged: if (picker.open && activeFocus && root.moveVolume > 0) moveSound.play()
+                delegate: Item {
+                    id: choice
+                    width: choices.cellWidth
+                    height: choices.cellHeight
+                    property bool selected: GridView.isCurrentItem
+                    Rectangle {
+                        anchors { fill: parent; margins: unit * 1.2 }
+                        radius: width * 0.16
+                        color: "white"
+                        border.width: choice.selected ? unit * 0.9 : 1
+                        border.color: choice.selected ? root.accent : "#22000000"
+                        scale: choice.selected ? 1.03 : 1
+                        Behavior on scale { NumberAnimation { duration: 120 } }
+                        Image {
+                            id: preview
+                            anchors { fill: parent; margins: parent.width * 0.1; bottomMargin: parent.width * (caption.text ? 0.26 : 0.1) }
+                            source: modelData.thumb || modelData.url || ""
+                            sourceSize { width: 256; height: 256 }
+                            fillMode: Image.PreserveAspectFit
+                            asynchronous: true
+                        }
+                        Text {
+                            anchors.centerIn: preview
+                            visible: preview.status !== Image.Ready
+                            text: modelData.kind === "own" ? "+" : preview.status === Image.Error ? "?" : "\u2026"
+                            color: root.accent
+                            font { family: root.fontName; pixelSize: unit * 9; bold: true }
+                        }
+                        Text {
+                            id: caption
+                            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: parent.width * 0.07 }
+                            text: modelData.kind === "own" ? "From phone" : modelData.kind === "stock" ? "Original" : ""
+                            color: root.textColor
+                            font { family: root.fontName; pixelSize: unit * 2.5; bold: true }
+                        }
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: { choices.currentIndex = index; picker.choose(index); }
+                    }
+                }
+            }
+
+            Row {
+                id: hints
+                anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: unit * 2.5 }
+                height: unit * 6
+                spacing: unit * 4
+                Repeater {
+                    model: [ { key: "A", tint: "#3ba935", label: "Choose" }, { key: "B", tint: "#e0433c", label: "Close" },
+                             { key: "LB", tint: "#6b7683", label: "", go: -1 }, { key: "RB", tint: "#6b7683", label: "Other matches", go: 1 } ]
+                    Row {
+                        visible: !modelData.go || picker.matches.length > 1
+                        spacing: unit
+                        anchors.verticalCenter: parent.verticalCenter
+                        Rectangle {
+                            width: unit * (modelData.key.length > 1 ? 7 : 4.6); height: unit * 4.6; radius: height / 2
+                            color: modelData.tint
+                            Text { anchors.centerIn: parent; text: modelData.key; color: "white"; font { family: root.fontName; pixelSize: unit * 3; bold: true } }
+                            MouseArea {
+                                anchors { fill: parent; margins: -unit }
+                                enabled: modelData.go !== undefined
+                                onClicked: picker.load(picker.match + modelData.go)
+                            }
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: modelData.label
+                            color: root.textColor
+                            font { family: root.fontName; pixelSize: unit * 2.8 }
+                        }
+                    }
+                }
             }
         }
     }

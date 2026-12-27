@@ -22,7 +22,7 @@ jobs:
         with: {path: tt}
       - uses: actions/cache@v4
         id: apk
-        with: {path: tt/app.apk, key: "apk-${{ matrix.v }}-button-1"}
+        with: {path: tt/app.apk, key: "apk-${{ matrix.v }}-icons-1"}
       - run: sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg imagemagick >/dev/null
       - uses: nttld/setup-ndk@v1
         if: steps.apk.outputs.cache-hit != 'true'
@@ -58,4 +58,4 @@ jobs:
           ram-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           working-directory: tt
-          script: ./themetest/sound.sh
+          script: ./themetest/icons.sh
