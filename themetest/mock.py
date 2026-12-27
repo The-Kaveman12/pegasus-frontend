@@ -6,7 +6,8 @@ class H(http.server.BaseHTTPRequestHandler):
         ok=s.headers.get("Authorization")=="Bearer test"
         time.sleep(.3)
         if p.startswith("/search/"):
-            t=p.split("/")[-1]; d=[] if t=="Contacts" else [{"id":9,"name":"Other "+t},{"id":7,"name":t},{"id":8,"name":t+" Deluxe"}]
+            t=p.split("/")[-1]; d=[] if t=="Contacts" else [{"id":9,"name":"Other "+t},{"id":7,"name":t,"release_date":1529020800},{"id":8,"name":t+" Deluxe"}]
+        elif p=="/heroes/game/8": d=[{"url":B+"photo.jpg","thumb":B+"photo.jpg","width":1920,"height":620}]
         elif p.startswith("/heroes/"): d=[{"url":B+"big.png","width":3840,"height":1240},{"url":B+"hero.png","width":1920,"height":620}]
         elif p.startswith("/grids/"): d=[{"url":B+"pic%d.png"%k,"thumb":B+"pic%d.png?t"%k,"width":1024 if k else 512,"height":1024 if k else 512} for k in range(5 if p.endswith("/7") else 1)]*(3 if p.endswith("/7") else 1)
         elif p.startswith("/icons/"): d=[{"url":B+"icon.png","thumb":B+"icon.png","width":256,"height":256},{"url":B+"missing.png","thumb":B+"missing.png","width":256,"height":256}]

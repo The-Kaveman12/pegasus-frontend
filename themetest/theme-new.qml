@@ -1,4 +1,4 @@
-import QtQuick 2.8
+import QtQuick 2.15
 import QtGraphicalEffects 1.0
 import QtMultimedia 5.8
 import "sgdb-key.js" as Sgdb
@@ -78,6 +78,12 @@ FocusScope {
             function(text) { done(JSON.parse(text).data || []); }, failed);
     }
     property string lookingFor: ""
+    property int lookup: 0
+    // Prefers the 1920 wide size, which downloads quicker
+    function bestHero(list) {
+        for (var k = 0; k < list.length; k++) if (list[k].width === 1920) return list[k];
+        return list[0] || null;
+    }
     function findHero() {
         var g = gameAt(current);
         if (!g || lookingFor === g.title) return;
@@ -92,10 +98,12 @@ FocusScope {
         }
         lookingFor = title;
         artBusy = true;
+        var mine = ++lookup, source = sources[title];
+        function sourceId(x) { return x ? x.id : 0; }
         var found = { hero: "", logo: "", store: [] };
-        function active() { return root.lookingFor === title; }
+        function active() { return mine === root.lookup && root.lookingFor === title; }
         function finish(text, keep) {
-            if (keep) api.memory.set("art3:" + title, found);
+            if (keep && sourceId(sources[title]) === sourceId(source)) api.memory.set("art3:" + title, found);
             if (!active()) return;
             artState = text;
             lookingFor = "";
@@ -118,6 +126,7 @@ FocusScope {
         if (!Sgdb.key) { tryStore("no API key in sgdb-key.js", false); return; }
         artState = "searching " + title;
         function failed(why) { tryStore(why, false); }
+        if (source) { useGame(source); return; }
         sgdb("search/autocomplete/" + encodeURIComponent(title), function(games) {
             var want = plain(title), match = null;
             // exact name first, then a longer edition name; never a random result
@@ -125,7 +134,10 @@ FocusScope {
                 if (plain(games[i].name) === want) match = games[i];
             for (var j = 0; j < games.length && !match; j++)
                 if (want.length > 3 && plain(games[j].name).indexOf(want) === 0) match = games[j];
-            if (!match) { tryStore("no match for " + title, true); return; }
+            if (match) useGame(match);
+            else tryStore("no match for " + title, true);
+        }, failed);
+        function useGame(match) {
             var query = "?nsfw=false&humor=false&epilepsy=false&types=static";
             var waiting = 2, ok = true;
             function part() {
@@ -136,9 +148,8 @@ FocusScope {
             function partFailed() { ok = false; part(); }
             // the picture and the logo load side by side
             sgdb("heroes/game/" + match.id + query, function(list) {
-                for (var k = 0; k < list.length && !found.hero; k++)
-                    if (list[k].width === 1920) found.hero = list[k].url;   // quicker to download
-                if (!found.hero && list.length) found.hero = list[0].url;
+                var best = bestHero(list);
+                if (best) found.hero = best.url;
                 if (active()) heroUrl = found.hero;
                 part();
             }, partFailed);
@@ -147,15 +158,42 @@ FocusScope {
                 if (active()) logoUrl = found.logo;
                 part();
             }, partFailed);
-        }, failed);
+        }
     }
     Timer { id: heroDelay; interval: 400; onTriggered: root.findHero() }
-    onCurrentChanged: {
+    onCurrentChanged: forgetArt()
+    onShownChanged: heroDelay.restart()
+    property real selectedZoom: 1.0
+    // Names and SteamGridDB games chosen by the player, by original title
+    property var names: ({})
+    property var sources: ({})
+    function nameOf(g) { return g ? (names[g.title] || g.title) : ""; }
+    function changed(map, title, value) {
+        var all = {};
+        for (var t in map) if (t !== title) all[t] = map[t];
+        if (value) all[title] = value;
+        return all;
+    }
+    function setName(title, name) {
+        name = name.trim();
+        var at = shown[current];
+        names = changed(names, title, name === title ? "" : name);
+        api.memory.set("names", names);
+        rebuild();                                  // keeps the grid in alphabetical order
+        current = Math.max(0, shown.indexOf(at));
+    }
+    function setSource(title, source) {
+        sources = changed(sources, title, source);
+        api.memory.set("sources", sources);
+        ["art3:", "art2:"].forEach(function(k) { if (api.memory.has(k + title)) api.memory.unset(k + title); });
+        var g = gameAt(current);
+        if (g && g.title === title) forgetArt();
+    }
+    function forgetArt() {
         heroUrl = ""; logoUrl = ""; storeArt = []; lookingFor = ""; artBusy = false;
         heroDelay.restart();
     }
-    onShownChanged: heroDelay.restart()
-    property real selectedZoom: 1.0
+
     // Pictures chosen by the player, by game title
     property var icons: ({})
     function stockIcon(g) {
@@ -163,11 +201,8 @@ FocusScope {
             || g.assets.steam || g.assets.banner || "") : "";
     }
     function setIcon(title, url) {
-        var all = {};
-        for (var t in icons) if (t !== title) all[t] = icons[t];
-        if (url) all[title] = url;
-        icons = all;
-        api.memory.set("icons", all);
+        icons = changed(icons, title, url);
+        api.memory.set("icons", icons);
     }
     // A picture from the phone is copied to a file by the app, and picked up here
     function askPhone(title) {
@@ -230,6 +265,11 @@ FocusScope {
         for (var i = 0; i < api.allGames.count; i++) {
             var isHidden = hidden.indexOf(api.allGames.get(i).title) !== -1;
             if (isHidden === showHidden) list.push(i);
+        }
+        if (Object.keys(names).length) {
+            var label = {};
+            list.forEach(function(n) { label[n] = nameOf(api.allGames.get(n)).toLowerCase(); });
+            list.sort(function(a, b) { return label[a].localeCompare(label[b]) || a - b; });
         }
         shown = list;
         current = Math.max(0, Math.min(current, list.length - 1));
@@ -310,15 +350,19 @@ FocusScope {
         rebuild();
     }
 
-    onIconsChanged: console.log("TT icons", JSON.stringify(icons))
-    onLaunchingChanged: console.log("TT launching", launching)
+    onNamesChanged: console.log("TT names", JSON.stringify(names))
+    onSourcesChanged: console.log("TT sources", JSON.stringify(sources))
+    onArtStateChanged: console.log("TT art", artState)
+    onHeroUrlChanged: console.log("TT hero", heroUrl)
     Connections { target: picker
-        function onOpenChanged() { console.log("TT picker open", picker.open, "root focus", root.activeFocus) }
-        function onNoteChanged() { console.log("TT note", picker.note) }
-        function onItemsChanged() { console.log("TT items", picker.items.length) } }
+        function onModeChanged() { console.log("TT mode", picker.mode) }
+        function onOpenChanged() { console.log("TT open", picker.open) }
+        function onGamesChanged() { console.log("TT games", picker.games.length) } }
     Component.onCompleted: {
         zooms = api.memory.get("roundIcons") || {};
         icons = api.memory.get("icons") || {};
+        names = api.memory.get("names") || {};
+        sources = api.memory.get("sources") || {};
         checkPhone();
         hidden = api.memory.get("hidden") || [];
         current = api.memory.get("current") || 0;
@@ -406,7 +450,7 @@ FocusScope {
             font { family: root.fontName; pixelSize: unit * 4.8; bold: true }
             text: {
                 var g = root.gameAt(root.current);
-                return g ? g.title : (root.showHidden ? "No hidden apps" : "No apps found");
+                return g ? root.nameOf(g) : (root.showHidden ? "No hidden apps" : "No apps found");
             }
             onTextChanged: bubblePop.restart()
         }
@@ -642,7 +686,7 @@ FocusScope {
                                 Text {
                                     anchors.centerIn: parent
                                     visible: slot.game !== null && picture.status !== Image.Ready
-                                    text: slot.game ? slot.game.title.charAt(0).toUpperCase() : ""
+                                    text: slot.game ? root.nameOf(slot.game).charAt(0).toUpperCase() : ""
                                     color: root.accent
                                     font { family: root.fontName; pixelSize: parent.height * 0.45; bold: true }
                                 }
@@ -727,7 +771,7 @@ FocusScope {
                     { key: "B", tint: "#e0433c", label: "Menu" },
                     { key: "X", tint: "#1f87d8", label: root.showHidden ? "Unhide" : "Hide" },
                     { key: "Y", tint: "#e5a50a", label: root.showHidden ? "Back" : "Hidden" },
-                    { key: "RT", tint: "#6b7683", label: "Icon" }
+                    { key: "RT", tint: "#6b7683", label: "Edit" }
                 ]
                 Row {
                     spacing: unit
@@ -782,7 +826,7 @@ FocusScope {
         wrapMode: Text.Wrap
         color: root.textColor
         font.pixelSize: unit * 2.2
-        text: "v1.11 art: " + root.artState + (root.artReady ? " (ready)" : "")
+        text: "v1.12 art: " + root.artState + (root.artReady ? " (ready)" : "")
     }
 
     // Blocks touches while a game is starting
@@ -866,7 +910,7 @@ FocusScope {
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: splash.game ? splash.game.title : ""
+                text: root.nameOf(splash.game)
                 color: root.textColor
                 font { family: root.fontName; pixelSize: unit * 5; bold: true }
             }
@@ -922,7 +966,7 @@ FocusScope {
             Text {
                 anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: unit * 10 }
                 visible: logoArt.status !== Image.Ready
-                text: splash.game ? splash.game.title : ""
+                text: root.nameOf(splash.game)
                 color: "white"
                 style: Text.Outline
                 styleColor: "#80000000"
@@ -931,7 +975,7 @@ FocusScope {
         }
     }
 
-    // Icon picker
+    // Edit panel: icon, name and key art of a game
     FocusScope {
         id: picker
         anchors.fill: parent
@@ -940,6 +984,106 @@ FocusScope {
         property string title
         property string stock
         property string note
+        property string mode: "icon"   // "icon", "name" or "art"
+        property string artNote
+        property var games: []         // key art choices, the first one is automatic
+        property int gameRequest: 0
+        property var previews: ({})    // SteamGridDB game id -> picture address
+        readonly property var source: root.sources[title] || null
+        readonly property var hintList: {
+            var a = { key: "A", tint: "#3ba935" }, b = { key: "B", tint: "#e0433c" };
+            var x = { key: "X", tint: "#1f87d8" }, y = { key: "Y", tint: "#e5a50a" };
+            function h(k, label) { k.label = label; return k; }
+            if (mode === "name") return [h(a, "Type"), h(x, "Save"), h(y, "Original name"), h(b, "Back")];
+            if (mode === "art") return [h(a, "Choose"), h(x, "Search"), h(b, "Back")];
+            var list = [h(a, "Choose"), h(x, "Rename"), h(y, "Key art"), h(b, "Close")];
+            if (matches.length > 1) list.push({ key: "LB", tint: "#6b7683", label: "" }, { key: "RB", tint: "#6b7683", label: "Other matches" });
+            return list;
+        }
+
+        function setMode(m) {
+            mode = m;
+            gameRequest++;
+            if (m === "icon") { Qt.inputMethod.hide(); choices.forceActiveFocus(); return; }
+            field.text = m === "name" ? (root.names[title] || title) : source ? source.name : title;
+            if (m === "name") { type(); return; }
+            results.forceActiveFocus();
+            findGames();
+        }
+        function type() {
+            field.forceActiveFocus();
+            field.cursorPosition = field.text.length;
+            Qt.inputMethod.show();
+        }
+        function submit() {            // the enter key of the keyboard
+            Qt.inputMethod.commit();
+            Qt.inputMethod.hide();
+            if (mode === "name") saveName(field.text);
+            else { results.forceActiveFocus(); findGames(); }
+        }
+        function saveName(name) {
+            var t = title;
+            close();
+            root.setName(t, name);
+            root.poke(root.current);
+        }
+        function findGames() {
+            var mine = ++gameRequest, text = field.text.trim();
+            var auto = [{ id: 0, name: "Automatic" }];
+            games = source ? auto.concat([source]) : auto;
+            results.currentIndex = games.length - 1;
+            if (!Sgdb.key) { artNote = "Add your SteamGridDB key to sgdb-key.js first"; return; }
+            if (!text) { artNote = "Type a game to search for"; return; }
+            artNote = "Searching SteamGridDB\u2026";
+            root.sgdb("search/autocomplete/" + encodeURIComponent(text), function(list) {
+                if (mine !== gameRequest) return;
+                var at = results.currentIndex;
+                games = games.concat(list.filter(function(g) { return !source || g.id !== source.id; }).slice(0, 20)
+                    .map(function(g) {
+                        var year = g.release_date ? new Date(g.release_date * 1000).getFullYear() : 0;
+                        return { id: g.id, name: g.name, year: year || 0 };
+                    }));
+                results.currentIndex = at;
+                artNote = list.length ? "Choose the game whose art to show" : "Nothing found, try another name";
+            }, function(why) { if (mine === gameRequest) artNote = "SteamGridDB: " + why; });
+        }
+        function chooseGame(n) {
+            var g = games[n];
+            if (!g) return;
+            root.setSource(title, g.id ? { id: g.id, name: g.name, year: g.year || 0 } : null);
+            close();
+            root.poke(root.current);
+        }
+        function loadPreview() {
+            var g = games[results.currentIndex];
+            if (!open || mode !== "art" || !g || !g.id || previews[g.id] !== undefined) return;
+            function keep(url) { previews = root.changed(previews, g.id, url || "none"); }
+            root.sgdb("heroes/game/" + g.id + "?nsfw=false&humor=false&epilepsy=false&types=static", function(list) {
+                var best = root.bestHero(list);
+                keep(best ? best.thumb || best.url : "");
+            }, function() {});
+        }
+        Timer { id: previewDelay; interval: 300; onTriggered: picker.loadPreview() }
+
+        function act(key) {
+            if (mode === "name") {
+                if (key === "A") type();
+                else if (key === "X") { Qt.inputMethod.commit(); saveName(field.text); }
+                else if (key === "Y") saveName("");
+                else if (key === "B") setMode("icon");
+            } else if (mode === "art") {
+                if (key === "A") { if (field.activeFocus) type(); else chooseGame(results.currentIndex); }
+                else if (key === "X") type();
+                else if (key === "B") setMode("icon");
+            } else {
+                if (key === "A") choose(choices.currentIndex);
+                else if (key === "X") setMode("name");
+                else if (key === "Y") setMode("art");
+                else if (key === "LB") load(match - 1);
+                else if (key === "RB") load(match + 1);
+                else if (key === "B") close();
+            }
+        }
         property var items: []
         property var matches: []
         property int match: 0
@@ -957,12 +1101,15 @@ FocusScope {
             matches = [];
             open = true;
             forceActiveFocus();
+            setMode("icon");
             clear();
             if (!Sgdb.key) { note = "Add your SteamGridDB key to sgdb-key.js to see more icons"; return; }
             search([title, title.replace(/\s*[:(\u2013\u2014|].*$|\s+-\s.*$/, "")]);
         }
         function close() {
             request++;
+            gameRequest++;
+            Qt.inputMethod.hide();
             open = false;
             focus = false;
             root.forceActiveFocus();
@@ -978,7 +1125,7 @@ FocusScope {
             root.sgdb("search/autocomplete/" + encodeURIComponent(name), function(games) {
                 if (mine !== request) return;
                 if (!games.length && names.length > 1 && names[1] && names[1] !== name) { search([names[1]]); return; }
-                if (!games.length) { note = "SteamGridDB does not know this game"; return; }
+                if (!games.length && !source) { note = "SteamGridDB does not know this game"; return; }
                 // same name first, then names that start the same, then the rest
                 var want = root.plain(name);
                 function rank(g) {
@@ -986,7 +1133,9 @@ FocusScope {
                     return p === want ? 0 : want && p.indexOf(want) === 0 ? 1 : 2;
                 }
                 var sorted = [0, 1, 2].map(function(r) { return games.filter(function(g) { return rank(g) === r; }); });
-                matches = sorted[0].concat(sorted[1], sorted[2]).slice(0, 10);
+                var all = sorted[0].concat(sorted[1], sorted[2]);
+                if (source) all = [source].concat(all.filter(function(g) { return g.id !== source.id; }));
+                matches = all.slice(0, 10);
                 load(0);
             }, function(why) { if (mine === request) note = "SteamGridDB: " + why; });
         }
@@ -1031,12 +1180,16 @@ FocusScope {
         }
 
         Keys.onPressed: {
-            var k = api.keys;
-            if (k.isCancel(event) || event.key === Qt.Key_Back) { event.accepted = true; if (!event.isAutoRepeat) close(); }
-            else if (k.isAccept(event)) { event.accepted = true; if (!event.isAutoRepeat) choose(choices.currentIndex); }
-            else if (k.isNextPage(event)) { event.accepted = true; load(match + 1); }
-            else if (k.isPrevPage(event)) { event.accepted = true; load(match - 1); }
-            else if (k.isDetails(event) || k.isFilters(event) || k.isPageUp(event) || k.isPageDown(event)
+            var k = api.keys, typing = field.activeFocus;
+            // keys that the text field left over, such as backspace on empty text
+            if (typing && event.text !== "" && event.key !== Qt.Key_Escape) { event.accepted = true; return; }
+            var key = k.isCancel(event) || event.key === Qt.Key_Back ? "B" : k.isAccept(event) ? "A"
+                : k.isDetails(event) ? "X" : k.isFilters(event) ? "Y"
+                : k.isNextPage(event) ? "RB" : k.isPrevPage(event) ? "LB" : "";
+            if (key) { event.accepted = true; if (!event.isAutoRepeat) act(key); }
+            else if (event.key === Qt.Key_Down && typing && mode === "art") { event.accepted = true; results.forceActiveFocus(); }
+            else if (event.key === Qt.Key_Up && !typing && mode === "art") { event.accepted = true; field.forceActiveFocus(); }
+            else if (k.isPageUp(event) || k.isPageDown(event)
                      || event.key === Qt.Key_Up || event.key === Qt.Key_Down
                      || event.key === Qt.Key_Left || event.key === Qt.Key_Right) event.accepted = true;
         }
@@ -1059,7 +1212,8 @@ FocusScope {
                 id: pickerTitle
                 anchors { left: parent.left; top: parent.top; margins: unit * 4 }
                 width: parent.width - unit * 22
-                text: "Icon for " + picker.title
+                text: picker.mode === "name" ? "Rename " + picker.title
+                    : (picker.mode === "art" ? "Key art for " : "Icon for ") + (root.names[picker.title] || picker.title)
                 elide: Text.ElideRight
                 color: root.textColor
                 font { family: root.fontName; pixelSize: unit * 5; bold: true }
@@ -1067,7 +1221,8 @@ FocusScope {
             Text {
                 anchors { left: pickerTitle.left; top: pickerTitle.bottom; topMargin: unit * 0.5 }
                 width: pickerTitle.width
-                text: picker.note
+                text: picker.mode === "icon" ? picker.note : picker.mode === "art" ? picker.artNote
+                    : "The new name is only used here in Pegasus"
                 elide: Text.ElideRight
                 color: "#7a838e"
                 font { family: root.fontName; pixelSize: unit * 3 }
@@ -1080,8 +1235,104 @@ FocusScope {
                 MouseArea { anchors.fill: parent; onClicked: picker.close() }
             }
 
+            // Shared text field: the new name, or the game to search for
+            Rectangle {
+                id: fieldBox
+                visible: picker.mode !== "icon"
+                anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: unit * 4; rightMargin: unit * 4; topMargin: unit * 17 }
+                height: unit * 10
+                radius: height / 2
+                color: field.activeFocus ? root.accent : "#22000000"
+                Rectangle { anchors { fill: parent; margins: unit * 0.6 } radius: height / 2; color: "white" }
+                TextInput {
+                    id: field
+                    anchors { fill: parent; leftMargin: unit * 5; rightMargin: unit * 5 }
+                    verticalAlignment: TextInput.AlignVCenter
+                    clip: true
+                    maximumLength: 60
+                    color: root.textColor
+                    selectionColor: root.accent
+                    font { family: root.fontName; pixelSize: unit * 4.4 }
+                    inputMethodHints: Qt.ImhNoPredictiveText
+                    EnterKey.type: picker.mode === "art" ? Qt.EnterKeySearch : Qt.EnterKeyDone
+                    onAccepted: picker.submit()
+                }
+            }
+
+            // Games to take the key art from
+            ListView {
+                id: results
+                visible: picker.mode === "art"
+                anchors { left: parent.left; top: fieldBox.bottom; bottom: hints.top; leftMargin: unit * 4; topMargin: unit * 2; bottomMargin: unit * 2 }
+                width: parent.width * 0.5
+                clip: true
+                model: picker.games
+                highlightMoveDuration: 120
+                onCurrentIndexChanged: {
+                    previewDelay.restart();
+                    if (picker.open && activeFocus && root.moveVolume > 0) moveSound.play();
+                }
+                onModelChanged: previewDelay.restart()
+                delegate: Item {
+                    width: results.width
+                    height: unit * 9
+                    property bool used: picker.source ? modelData.id === picker.source.id : modelData.id === 0
+                    Rectangle {
+                        anchors { fill: parent; margins: unit * 0.5 }
+                        radius: height / 2
+                        color: parent.ListView.isCurrentItem ? root.accent : "white"
+                    }
+                    Text {
+                        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: unit * 4; rightMargin: unit * 4 }
+                        text: (parent.used ? "\u2713 " : "") + modelData.name + (modelData.year ? "  (" + modelData.year + ")" : "")
+                            + (modelData.id ? "" : ": match by name")
+                        elide: Text.ElideRight
+                        color: parent.ListView.isCurrentItem ? "white" : root.textColor
+                        font { family: root.fontName; pixelSize: unit * 3.4; bold: parent.used }
+                    }
+                    MouseArea {      // first tap previews, second tap chooses
+                        anchors.fill: parent
+                        onClicked: {
+                            results.forceActiveFocus();
+                            Qt.inputMethod.hide();
+                            if (results.currentIndex === index) picker.chooseGame(index);
+                            else results.currentIndex = index;
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                id: previewBox
+                visible: picker.mode === "art"
+                anchors { left: results.right; right: parent.right; top: results.top; leftMargin: unit * 3; rightMargin: unit * 4 }
+                height: width * 0.45
+                color: "#e3eaf0"
+                clip: true
+                property var game: picker.games[results.currentIndex] || null
+                property string art: game && game.id ? picker.previews[game.id] || "" : ""
+                Image {
+                    id: heroPreview
+                    anchors.fill: parent
+                    source: previewBox.art === "none" ? "" : previewBox.art
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                }
+                Text {
+                    anchors { fill: parent; margins: unit * 2 }
+                    visible: heroPreview.status !== Image.Ready
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    wrapMode: Text.Wrap
+                    text: !previewBox.game || !previewBox.game.id ? "Uses the game with the same name"
+                        : previewBox.art === "none" ? "This game has no key art" : "Loading\u2026"
+                    color: "#7a838e"
+                    font { family: root.fontName; pixelSize: unit * 3 }
+                }
+            }
+
             GridView {
                 id: choices
+                visible: picker.mode === "icon"
                 anchors {
                     left: parent.left; right: parent.right; top: parent.top; bottom: hints.top
                     leftMargin: unit * 4; rightMargin: unit * 2; topMargin: unit * 17; bottomMargin: unit * 2
@@ -1146,21 +1397,14 @@ FocusScope {
                 height: unit * 6
                 spacing: unit * 4
                 Repeater {
-                    model: [ { key: "A", tint: "#3ba935", label: "Choose" }, { key: "B", tint: "#e0433c", label: "Close" },
-                             { key: "LB", tint: "#6b7683", label: "", go: -1 }, { key: "RB", tint: "#6b7683", label: "Other matches", go: 1 } ]
+                    model: picker.hintList
                     Row {
-                        visible: !modelData.go || picker.matches.length > 1
                         spacing: unit
                         anchors.verticalCenter: parent.verticalCenter
                         Rectangle {
                             width: unit * (modelData.key.length > 1 ? 7 : 4.6); height: unit * 4.6; radius: height / 2
                             color: modelData.tint
                             Text { anchors.centerIn: parent; text: modelData.key; color: "white"; font { family: root.fontName; pixelSize: unit * 3; bold: true } }
-                            MouseArea {
-                                anchors { fill: parent; margins: -unit }
-                                enabled: modelData.go !== undefined
-                                onClicked: picker.load(picker.match + modelData.go)
-                            }
                         }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
@@ -1168,6 +1412,7 @@ FocusScope {
                             color: root.textColor
                             font { family: root.fontName; pixelSize: unit * 2.8 }
                         }
+                        TapHandler { margin: unit; onTapped: picker.act(modelData.key) }
                     }
                 }
             }

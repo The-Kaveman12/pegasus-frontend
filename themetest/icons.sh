@@ -14,35 +14,28 @@ k(){ adb shell input keyevent $1; }
 M=$(adb shell ls $D); T=0
 shot(){ T=$((T+1)); adb shell screencap -p /data/local/tmp/s.png; adb pull /data/local/tmp/s.png s$T.png >/dev/null; echo "RES shot $T $1"; }
 ENT=KEYCODE_ENTER; PGD=KEYCODE_PAGE_DOWN; R=KEYCODE_DPAD_RIGHT
-adb push themetest/photo.jpg /sdcard/Pictures/photo.jpg; adb shell content call --uri content://media --method scan_volume --arg external_primary >/dev/null
-k $R; sleep 1; k $PGD; sleep 5; shot "picker for Camera"
-k KEYCODE_DPAD_UP; k $R; k $R; k $R; sleep 1; shot "4th item highlighted"
-k $ENT; sleep 3; shot "chosen"
-k $R; sleep 1; k $PGD; sleep 5; k KEYCODE_E; sleep 4; shot "Chrome, next match"; k KEYCODE_ESCAPE; sleep 2; shot "closed again"
-k $PGD; sleep 4; k $ENT; sleep 6; shot "phone picker"
-adb shell uiautomator dump /data/local/tmp/u.xml >/dev/null; adb pull /data/local/tmp/u.xml >/dev/null
-python3 - <<'P' > tap.txt
-import re
-x=open('u.xml').read(); best=None
-for n in re.findall(r'<node [^>]*>',x):
-    d=re.search(r'content-desc="([^"]*)"',n).group(1); t=re.search(r' text="([^"]*)"',n).group(1); b=list(map(int,re.findall(r'\d+',re.search(r'bounds="([^"]*)"',n).group(1))))
-    if re.search(r'Photo taken|photo\.jpg|^Photo|Media item',d+' '+t) and b[2]-b[0]>60 and b[3]-b[1]>30 and 'Photos' not in t and best is None: best=b
-print(*( [(best[0]+best[2])//2,(best[1]+best[3])//2] if best else ['none']))
-P
-echo "RES tap $(cat tap.txt)"; adb shell input tap $(cat tap.txt); sleep 7; shot "after picking a photo"
-adb shell ls -la $D/icons | sed 's/^/RES file /'
-sleep 1; adb push themetest/tall.png /sdcard/Pictures/tall.png; adb shell content call --uri content://media --method scan_volume --arg external_primary >/dev/null
-k $PGD; sleep 4; k $ENT; sleep 6; shot "phone picker again"; adb shell input tap $(cat tap.txt); sleep 7; shot "Chrome replaced by tall png"
-adb shell ls -la $D/icons | sed 's/^/RES file2 /'
-k $R; sleep 1; k $PGD; sleep 4; k $ENT; sleep 5; k KEYCODE_BACK; sleep 4; shot "phone picker cancelled"
-k KEYCODE_BACK; sleep 2; shot "Back closes only the panel"
-# touch: long press the first tile
-W=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | head -1); H=${W#*x}; S=${W%x*}; X=$((H*223/900)); Y=$((S*110/405))
-adb shell input swipe $X $Y $X $Y 1200; sleep 5; shot "long press Calendar"; k KEYCODE_ESCAPE; sleep 1
-k $R; sleep 1; k $ENT; sleep 1.6; shot "launch Camera"; sleep 6; adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 3
-kill $MOCK; adb shell am force-stop $PKG; sleep 1; adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 12; shot "restart, art server off"
-k $PGD; sleep 4; shot "picker, server off"; k $R; sleep 1; k $ENT; sleep 3; shot "reset Camera to original"
+
+B=KEYCODE_ESCAPE; DN=KEYCODE_DPAD_DOWN; X=KEYCODE_I; Y=KEYCODE_F
+k $R; sleep 1; k $PGD; sleep 4; shot "edit panel"
+k $X; sleep 3; shot "rename, keyboard open"
+for n in $(seq 1 12); do k KEYCODE_DEL; done; sleep 1; echo "RES still open after extra backspaces: $(adb shell cat $C/lastrun.log | grep -a 'TT open' | tail -1)"
+adb shell input text "Zebra%sCam"; sleep 1; shot "typed name"; k $ENT; sleep 3; shot "renamed, sorted under Z"
+k $PGD; sleep 4; k $Y; sleep 4; shot "key art list"
+k $DN; sleep 2; k $DN; sleep 2; k $DN; sleep 2; shot "Deluxe highlighted with preview"
+k $ENT; sleep 4; shot "back on grid"; k $ENT; sleep 2; shot "launch with new source"; sleep 6; adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 4
+k $PGD; sleep 4; shot "icons follow the source"; k $Y; sleep 3; shot "source remembered"
+k $X; sleep 2; k KEYCODE_MOVE_END; for n in $(seq 1 25); do k KEYCODE_DEL; done; adb shell input text "Halo"; k $ENT; sleep 4; shot "searched Halo"
+k $B; sleep 1; k $B; sleep 1; shot "closed"
+adb shell am force-stop $PKG; sleep 1; adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 12; shot "after restart"
+k $PGD; sleep 4; k $Y; sleep 3; k KEYCODE_DPAD_UP; sleep 1; k $ENT; sleep 3
+k $PGD; sleep 4; k $X; sleep 2; k $B; sleep 2; shot "B goes back to icons"; k $B; sleep 1
+# touch: hints for rename, then original name
+k $PGD; sleep 4; adb exec-out screencap -p > h.png; W=$(identify -format %w h.png); H=$(identify -format %h h.png)
+echo "RES screen $W x $H"; adb shell input tap $((W*${TX:-433}/1000)) $((H*${TY:-880}/1000)); sleep 3; shot "tapped the rename hint"
+[ "$(adb shell cat $C/lastrun.log | grep -a 'TT mode' | tail -1 | grep -c name)" = 1 ] || k $X; sleep 2; adb shell ime list -s >/dev/null; k KEYCODE_ESCAPE; sleep 1; k $X; sleep 2
+k KEYCODE_MOVE_END; for n in $(seq 1 25); do k KEYCODE_DEL; done; k $ENT; sleep 3; shot "empty name restores original"
 adb shell cat $C/lastrun.log | grep -aE "TT |theme.qml" | grep -avE "/art/|font.ttf|restoreMode" | cut -c1-250 | sed 's/^/RES /'
-adb logcat -d | grep -aE "E AndroidRuntime|FATAL|W PickIcon|W System.err" | head -8 | cut -c1-200 | sed 's/^/RES log /'
+adb logcat -d | grep -aE "E AndroidRuntime|FATAL" | head -8 | cut -c1-200 | sed 's/^/RES log /'
+kill $MOCK
 for n in $(seq 1 $T); do convert s$n.png -resize 640x640 -quality 60 s$n.jpg; echo "BEGIN i$n"; base64 -w 2000 s$n.jpg; echo END; done
 true
