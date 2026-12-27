@@ -73,6 +73,11 @@ android {
         noCompress 'rcc'
     }
 
+    buildTypes {
+        // Debuggable apps run with extra checks that slow them down
+        debug { debuggable false }
+    }
+
     defaultConfig {
         resConfig "en"
         minSdkVersion = qtMinSdkVersion

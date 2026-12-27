@@ -293,6 +293,14 @@ void Backend::onFavoritesChanged()
 
 void Backend::onProcessLaunched()
 {
+#ifdef Q_OS_ANDROID
+    // Launching an app returns immediately and the app covers Pegasus, so keep
+    // the UI in memory. Rebuilding it made every return from a game slow.
+    m_api_private->gamepad().stop();
+    QTimer::singleShot(0, m_launcher, [this](){ m_launcher->onTeardownComplete(); });
+    return;
+#endif
+
     int delay_sec = AppSettings::general.hide_delay_after_launch;
     if (delay_sec != 0 && platform_requires_hiding()) {
         Log::info(LOGMSG("This platform allows only one program on the screen, hiding Pegasus immediately"));
@@ -317,8 +325,11 @@ void Backend::onProcessFinished()
 {
     m_hide_timer->stop();
 
-    if (m_frontend->isLoaded())
+    if (m_frontend->isLoaded()) {
+#ifndef Q_OS_ANDROID
         m_frontend->bringToFront();
+#endif
+    }
     else
         m_frontend->rebuild();
 

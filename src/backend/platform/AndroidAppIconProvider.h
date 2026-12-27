@@ -24,5 +24,5 @@ class AndroidAppIconProvider : public QQuickImageProvider {
 public:
     AndroidAppIconProvider();
 
-    QPixmap requestPixmap(const QString&, QSize*, const QSize&) override;
+    QImage requestImage(const QString&, QSize*, const QSize&) override;
 };

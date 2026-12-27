@@ -98,24 +98,6 @@ void fill_metadata_from_cache(
         app_game_map.erase(app);
 }
 
-void fill_metadata_from_network(
-    HashMap<QString, model::Game*>& app_game_map,
-    const providers::android::MetadataHelper& metahelper,
-    providers::SearchContext& sctx)
-{
-    if (app_game_map.empty())
-        return;
-
-    if (!sctx.has_network())
-        return;
-
-    // TODO: C++17
-    for (const auto& entry : app_game_map) {
-        const QString& app = entry.first;
-        model::Game* const game = entry.second;
-        metahelper.fill_from_network(app, *game, sctx);
-    }
-}
 } // namespace
 
 
@@ -139,7 +121,8 @@ Provider& AndroidAppsProvider::run(SearchContext& sctx)
         return *this;
 
     fill_metadata_from_cache(app_game_map, m_metahelper);
-    fill_metadata_from_network(app_game_map, m_metahelper, sctx);
+    // NOTE: Missing details are not downloaded here, as that would keep the user
+    // waiting on the loading screen. Themes can look them up when needed.
     return *this;
 }
 

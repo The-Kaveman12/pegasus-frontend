@@ -31,9 +31,9 @@ win32: include(launchbox/launchbox.pri)
 win32: include(playnite/playnite.pri)
 android: include(android_apps/android.pri)
 defined(pclinux,var): include(lutris/lutris.pri)
-# All platforms
-include(logiqx/logiqx.pri)
-include(skraper/skraper.pri)
+# Emulator ROM databases, not useful for Android apps
+!android: include(logiqx/logiqx.pri)
+!android: include(skraper/skraper.pri)
 
 
 defined(USES_JSON_CACHE, var) {

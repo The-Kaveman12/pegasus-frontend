@@ -17,16 +17,32 @@
 
 #include "AndroidAppIconProvider.h"
 
+#include <QHash>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QtAndroidExtras/QAndroidJniEnvironment>
 #include <QtAndroidExtras/QAndroidJniObject>
 
 
 AndroidAppIconProvider::AndroidAppIconProvider()
-    : QQuickImageProvider(QQuickImageProvider::Pixmap)
+    : QQuickImageProvider(QQuickImageProvider::Image)
 {}
 
-QPixmap AndroidAppIconProvider::requestPixmap(const QString& id, QSize*, const QSize&)
+QImage AndroidAppIconProvider::requestImage(const QString& id, QSize* size, const QSize&)
 {
+    // Extracting an icon is slow, and themes may ask for the same one repeatedly
+    static QMutex mutex;
+    static QHash<QString, QImage> cache;
+    {
+        QMutexLocker lock(&mutex);
+        const auto it = cache.constFind(id);
+        if (it != cache.constEnd()) {
+            if (size)
+                *size = it->size();
+            return *it;
+        }
+    }
+
     static constexpr auto JNI_CLASS = "org/pegasus_frontend/android/MainActivity";
     static constexpr auto APPICON_METHOD = "appIcon";
     static constexpr auto APPICON_SIGNATURE = "(Ljava/lang/String;)[B";
@@ -39,17 +55,22 @@ QPixmap AndroidAppIconProvider::requestPixmap(const QString& id, QSize*, const Q
                                                                              jni_packagename.object<jstring>());
     const auto jni_iconbytes_arr = jni_iconbytes_raw.object<jbyteArray>();
     if (!jni_iconbytes_arr)
-        return QPixmap();
+        return QImage();
 
     const auto jni_iconbytes_len = jni_env->GetArrayLength(jni_iconbytes_arr);
     if (jni_iconbytes_len <= 0)
-        return QPixmap();
+        return QImage();
 
     jbyte* const jni_iconbytes_p = jni_env->GetByteArrayElements(jni_iconbytes_arr, nullptr);
     if (!jni_iconbytes_p)
-        return QPixmap();
+        return QImage();
 
     QImage image(QImage::fromData(reinterpret_cast<const uchar*>(jni_iconbytes_p), jni_iconbytes_len, APPICON_FMT));
     jni_env->ReleaseByteArrayElements(jni_iconbytes_arr, jni_iconbytes_p, JNI_ABORT);
-    return QPixmap::fromImage(std::move(image));
+    if (size)
+        *size = image.size();
+
+    QMutexLocker lock(&mutex);
+    cache.insert(id, image);
+    return image;
 }

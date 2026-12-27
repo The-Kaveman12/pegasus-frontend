@@ -39,7 +39,7 @@ Rectangle {
     FontLoader { id: nunito; source: "assets/Nunito-Splash.ttf" }
 
     Timer {
-        interval: 1800
+        interval: 1000
         running: root.visible
         onTriggered: root.introDone = true
     }
@@ -69,16 +69,16 @@ Rectangle {
 
                     SequentialAnimation {
                         running: root.visible
-                        PauseAnimation { duration: 80 * index }
+                        PauseAnimation { duration: 40 * index }
                         ParallelAnimation {
-                            NumberAnimation { target: letter; property: "opacity"; to: 1; duration: 260 }
-                            NumberAnimation { target: letter; property: "scale"; to: 1; duration: 460; easing.type: Easing.OutBack }
-                            NumberAnimation { target: letter; property: "y"; to: 0; duration: 460; easing.type: Easing.OutBack }
+                            NumberAnimation { target: letter; property: "opacity"; to: 1; duration: 180 }
+                            NumberAnimation { target: letter; property: "scale"; to: 1; duration: 320; easing.type: Easing.OutBack }
+                            NumberAnimation { target: letter; property: "y"; to: 0; duration: 320; easing.type: Easing.OutBack }
                         }
                         // a quick accent-colored ripple once the word is in
-                        PauseAnimation { duration: 420 }
-                        ColorAnimation { target: letter; property: "color"; to: "#22b5e8"; duration: 160 }
-                        ColorAnimation { target: letter; property: "color"; to: "#4a525c"; duration: 320 }
+                        PauseAnimation { duration: 80 }
+                        ColorAnimation { target: letter; property: "color"; to: "#22b5e8"; duration: 100 }
+                        ColorAnimation { target: letter; property: "color"; to: "#4a525c"; duration: 220 }
                     }
                 }
             }
