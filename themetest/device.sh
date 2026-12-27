@@ -10,7 +10,7 @@ adb push themetest/theme/art/owngame.png $D/themes/tidy-tiles/art/calendar.png
 printf 'name: Tidy Tiles\n' > theme.cfg; adb push theme.cfg $D/themes/tidy-tiles/
 printf 'general.theme: /storage/emulated/0/pegasus-frontend/themes/tidy-tiles/\ngeneral.fullscreen: true\n' > settings.txt; adb root; sleep 4; adb wait-for-device
 adb shell settings put global hide_error_dialogs 1
-adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher
+sleep 60
 adb shell settings put system user_rotation 0
 python3 themetest/mock.py >/dev/null 2>&1 &
 MOCK=$!
@@ -31,7 +31,20 @@ for n in 1 2; do
   echo "== $V cold start $n"; adb logcat -d -v time | grep -E "TTMARK|TT theme"
 done
 adb shell screencap -p /sdcard/grid.png
-adb logcat -c
+L=com.google.android.apps.nexuslauncher
+echo "== $V repeated cold starts"
+for n in $(seq 1 10); do
+  adb shell am force-stop $PKG; sleep 2; adb logcat -c; adb shell rm -f $C/lastrun.log
+  T0=$(adb shell date +%s%3N | tr -d '\r'); adb shell am start -n $PKG/.MainActivity >/dev/null
+  R=hang
+  for i in $(seq 1 60); do
+    if adb shell grep -q "TT.theme.ready" $C/lastrun.log 2>/dev/null; then R=$(( $(adb shell date +%s%3N | tr -d '\r') - T0 ))ms; break; fi; sleep 0.2
+  done
+  echo "COLD $V $n $R"
+  if [ $R = hang ]; then adb logcat -d | grep -vE "GmsClient|chatty" | grep -iE "pegasus|qt|AndroidRuntime|art " | tail -40 | sed 's/^/HANGLOG /'; adb shell "dumpsys activity activities | grep -E 'ResumedActivity|topResumed'"; fi
+  sleep 3
+done
+sleep 3; adb shell am force-stop $L; adb logcat -c
 rec launch1 16; sleep 1
 adb shell input keyevent KEYCODE_DPAD_RIGHT; sleep 2
 mark press; adb shell input keyevent KEYCODE_ENTER; sleep 7
