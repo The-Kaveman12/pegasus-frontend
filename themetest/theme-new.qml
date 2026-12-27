@@ -213,10 +213,19 @@ FocusScope {
         showArt = false;
     }
     property bool wasAway: false
+    property bool snap: false
     property int appState: Qt.application.state
     onAppStateChanged: {
-        if (appState !== Qt.ApplicationActive) wasAway = true;
-        else if (wasAway) { wasAway = false; if (recover.running) reset(); }
+        if (appState === Qt.ApplicationActive) {
+            if (wasAway && launching && recover.running) reset();
+            wasAway = snap = false;
+            return;
+        }
+        wasAway = true;
+        if (appState === Qt.ApplicationSuspended && recover.running) {
+            snap = true;     // already hidden, so go straight back to the grid
+            reset();
+        }
     }
     function toggleHidden() {
         var g = gameAt(current);
@@ -706,7 +715,7 @@ FocusScope {
         z: 10
         opacity: root.showArt ? 1 : 0
         visible: opacity > 0
-        Behavior on opacity { NumberAnimation { duration: 350 } }
+        Behavior on opacity { enabled: !root.snap; NumberAnimation { duration: 350 } }
 
         property var game: root.gameAt(root.current)
         property string icon: game ? String(game.assets.tile || game.assets.boxFront
@@ -829,10 +838,6 @@ FocusScope {
                 fillMode: Image.PreserveAspectFit
                 asynchronous: true
                 source: root.logoUrl
-                layer.enabled: true
-                layer.effect: DropShadow {
-                    radius: 16; samples: 25; color: "#cc000000"; verticalOffset: 4
-                }
             }
             Text {
                 anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: unit * 10 }
