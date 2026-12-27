@@ -21,15 +21,21 @@ jobs:
         with: {ref: "${{ matrix.ref }}", submodules: recursive, fetch-depth: 0}
       - uses: actions/checkout@v4
         with: {path: tt}
+      - uses: actions/cache@v4
+        id: apk
+        with: {path: tt/app.apk, key: "apk-${{ matrix.v }}-1"}
+      - run: sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg imagemagick >/dev/null
       - uses: nttld/setup-ndk@v1
+        if: steps.apk.outputs.cache-hit != 'true'
         id: ndk
         with: {ndk-version: r21e}
-      - run: |
+      - if: steps.apk.outputs.cache-hit != 'true'
+        run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-31" >/dev/null
           .circleci/prepare.sh >/dev/null 2>&1
           curl -sL ${TOOLS_URL}/openssl-111t_android.tar.xz | tar xJf - -C /opt/
-          sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg imagemagick >/dev/null
-      - env:
+      - if: steps.apk.outputs.cache-hit != 'true'
+        env:
           BUILDOPTS: ANDROID_ABIS=x86_64
           ANDROID_NDK: ${{ steps.ndk.outputs.ndk-path }}
           ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
