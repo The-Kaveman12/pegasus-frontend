@@ -25,6 +25,7 @@ import android.graphics.ImageDecoder;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.Log;
 import android.widget.Toast;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -73,6 +74,7 @@ public class PickIconActivity extends Activity {
                 runOnUiThread(this::finish);
             }
             catch (Exception | OutOfMemoryError e) {
+                Log.w("PickIcon", "could not use the picture", e);
                 runOnUiThread(this::fail);
             }
         }).start();
