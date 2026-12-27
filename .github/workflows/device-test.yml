@@ -14,7 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {v: new, ref: notch-fix}
+          - {v: new, ref: notch-fix, api: 34}
+          - {v: new, ref: notch-fix, api: 36}
     steps:
       - uses: actions/checkout@v4
         with: {ref: "${{ matrix.ref }}", submodules: recursive, fetch-depth: 0}
@@ -50,7 +51,7 @@ jobs:
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
           profile: pixel_7
@@ -58,4 +59,4 @@ jobs:
           ram-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           working-directory: tt
-          script: ./themetest/button.sh
+          script: ./themetest/button2.sh ${{ matrix.api }}
