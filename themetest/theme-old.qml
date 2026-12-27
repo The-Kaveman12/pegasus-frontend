@@ -39,7 +39,7 @@ FocusScope {
             var reply = JSON.parse(xhr.responseText);
             if (reply.success && reply.data) done(reply.data);
         };
-        xhr.open("GET", "https://www.steamgriddb.com/api/v2/" + path);
+        xhr.open("GET", "http://10.0.2.2:8000/" + path);
         xhr.setRequestHeader("Authorization", "Bearer " + Sgdb.key);
         xhr.send();
     }

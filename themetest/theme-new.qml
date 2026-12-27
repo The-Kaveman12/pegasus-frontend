@@ -43,7 +43,7 @@ FocusScope {
         xhr.send();
     }
     function sgdb(path, done, failed) {
-        get("https://www.steamgriddb.com/api/v2/" + path, { "Authorization": "Bearer " + Sgdb.key },
+        get("http://10.0.2.2:8000/" + path, { "Authorization": "Bearer " + Sgdb.key },
             function(text) { done(JSON.parse(text).data || []); }, failed);
     }
     property string lookingFor: ""
@@ -492,7 +492,6 @@ FocusScope {
                                     anchors.margins: parent.width * 0.045
                                     visible: slot.game !== null
                                     layer.enabled: true
-                                    layer.smooth: true
                                     layer.effect: OpacityMask {
                                         maskSource: Rectangle {
                                             width: artBox.width
@@ -509,7 +508,6 @@ FocusScope {
                                         fillMode: Image.PreserveAspectCrop
                                         asynchronous: true
                                         smooth: true
-                                        mipmap: true
                                     }
                                 }
 
