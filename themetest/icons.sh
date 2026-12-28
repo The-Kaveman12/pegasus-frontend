@@ -20,16 +20,13 @@ log(){ adb shell cat $C/lastrun.log | grep -aE "TT |theme.qml" | grep -avE "/art
 
 D1=KEYCODE_DPAD_DOWN; U1=KEYCODE_DPAD_UP; L=KEYCODE_DPAD_LEFT; n(){ for i in $(seq 1 $1); do k $2; sleep 0.25; done; }
 SZ=$(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1); H=${SZ%x*}; W=${SZ#*x}
-shot "menu dark"; k $U1; sleep 1; k $U1; sleep 1; k $ENT; sleep 3; shot "settings dark"
-n 1 $D1; k $ENT; sleep 2; shot "theme list"; k $B; sleep 1; n 4 $D1; sleep 1; shot "scrolled"; n 9 $D1; sleep 1; shot "end of list"
-n 10 $U1; sleep 1; shot "controls row?"; k $ENT; sleep 3; shot "key editor or other"; k $B; sleep 2
-n 1 $D1; k $ENT; sleep 3; shot "gamepad editor"; k $B; sleep 2; n 2 $D1; k $ENT; sleep 2; shot "game dirs"; k $R; sleep 1; k $ENT; sleep 2; shot "file picker"; k $B; sleep 1; k $B; sleep 2
-n 6 $D1; k $ENT; sleep 2; shot "data sources"; k $ENT; sleep 1; k $B; sleep 2; shot "reload question"; k $B; sleep 1; k $B; sleep 2
-shot "somewhere"; k $B; sleep 2; shot "menu again"; k $D1; sleep 1; k $ENT; sleep 3; shot "help"; k $B; sleep 2
-k KEYCODE_1; sleep 1; shot "menu light"; k $U1; sleep 1; k $ENT; sleep 3; shot "settings light"; n 3 $D1; k $ENT; sleep 3; shot "key editor light"; k $B; sleep 2; n 1 $D1; k $ENT; sleep 3; shot "gamepad light"; k $B; sleep 2; n 5 $D1; sleep 1; shot "toggles light"
-adb shell input tap $((W*17/100)) $((H*935/1000)); sleep 2; shot "tapped B Back"
-k KEYCODE_2; sleep 2; shot "dialog light"; k $B; sleep 2; k KEYCODE_1; sleep 1; k KEYCODE_2; sleep 2; k $L; sleep 1; shot "dialog dark, ok"; k $B; sleep 1; k KEYCODE_3; sleep 2; shot "error dialog"; k $ENT; sleep 1
-k KEYCODE_4; sleep 3; shot "loading dark"; k KEYCODE_6; sleep 1; k KEYCODE_5; sleep 2; shot "theme error"
+shot "menu dark"; k $D1; sleep 1; k $ENT; sleep 3; shot "help"; n 6 $D1; sleep 2; shot "help down"; k $B; sleep 2; k $U1; sleep 1; k $ENT; sleep 3; shot "settings"
+k $ENT; sleep 2; shot "languages"; k $B; sleep 1; n 3 $D1; k $ENT; sleep 3; k $D1; sleep 1; shot "keys"; k $B; sleep 2
+reg='{"id":1,"command":"register","name":"Test Pad","vid":5426,"pid":1819,"bus":"usb","configuration":[{"type":100,"data":[1]},{"type":101,"data":[304,305,307,308,310,311,314,315,316,317,318]}]}{"id":1,"command":"delay","duration":70000}'
+echo "$reg" > p.json; adb push p.json /data/local/tmp/ >/dev/null; adb shell uinput /data/local/tmp/p.json >/dev/null 2>&1 & sleep 4
+k $D1; k $ENT; sleep 3; shot "gamepad"; k $D1; sleep 1; k $D1; k $D1; sleep 1; shot "gamepad fields"; k KEYCODE_1; sleep 1; shot "gamepad light"
+adb shell input tap $((W*17/100)) $((H*935/1000)); sleep 2; shot "tapped Back: settings light"
+n 2 $D1; k $ENT; sleep 2; shot "dirs light"; k $R; sleep 1; k $ENT; sleep 2; shot "picker light"; k $B; sleep 1; k $B; sleep 2; k $B; sleep 2; shot "menu"
 adb shell cat $C/lastrun.log | grep -aE "TT |tidy-tiles" | cut -c1-230 | sort | uniq -c | sort -rn | head -60 | sed 's/^/RES log /'
 kill $MOCK
 for n in $(seq 1 $T); do convert s$n.png -resize 1000x1000 -quality 60 s$n.jpg; echo "BEGIN i$n"; base64 -w 2000 s$n.jpg; echo END; done
