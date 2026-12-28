@@ -17,7 +17,7 @@
 
 import "menu/mainmenu"
 import "ui"
-import QtQuick 2.0
+import QtQuick 2.15
 
 
 FocusScope {
