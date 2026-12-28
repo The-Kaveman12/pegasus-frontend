@@ -464,19 +464,19 @@ FocusScope {
     }
 
     // LT and RT can report many presses in one pull. Only the first one counts
-    property bool pulled: false
-    property double pulledAt: 0
-    function pull() {
-        var quiet = Date.now() - pulledAt; console.log("TT raw press");
-        pulledAt = Date.now();
+    property var pulls: ({ LT: { held: false, at: 0 }, RT: { held: false, at: 0 } })
+    function pull(trigger) {
+        var t = pulls[trigger], quiet = Date.now() - t.at; console.log("TT raw press");
+        t.at = Date.now();
         
-        pulled = true;
+        t.held = true;
         return true;
     }
     Keys.onReleased: {
-        if (event.isAutoRepeat || !api.keys.isPageUp(event) && !api.keys.isPageDown(event)) return;
-        pulled = false;
-        pulledAt = Date.now();
+        var trigger = api.keys.isPageUp(event) ? "LT" : api.keys.isPageDown(event) ? "RT" : "";
+        if (!trigger || event.isAutoRepeat || !pulls[trigger].held) return;
+        pulls[trigger].held = false;
+        pulls[trigger].at = Date.now();
     }
 
     focus: true
@@ -489,8 +489,8 @@ FocusScope {
         if (api.keys.isAccept(event)) { event.accepted = true; start(); }
         else if (api.keys.isNextPage(event)) { event.accepted = true; turnPage(1); }
         else if (api.keys.isPrevPage(event)) { event.accepted = true; turnPage(-1); }
-        else if (api.keys.isPageDown(event)) { event.accepted = true; if (pull()) picker.show(); }
-        else if (api.keys.isPageUp(event)) { event.accepted = true; if (pull()) toggleDark(); }
+        else if (api.keys.isPageDown(event)) { event.accepted = true; if (pull("RT")) picker.show(); }
+        else if (api.keys.isPageUp(event)) { event.accepted = true; if (pull("LT")) toggleDark(); }
         else if (api.keys.isDetails(event)) { event.accepted = true; toggleHidden(); }
         else if (api.keys.isFilters(event)) {
             event.accepted = true;
@@ -1396,7 +1396,7 @@ FocusScope {
                 if (step) { event.accepted = true; keyboard.move(step[0], step[1]); return; }
             }
             var key = k.isCancel(event) || event.key === Qt.Key_Back ? "B" : k.isAccept(event) ? "A"
-                : k.isDetails(event) ? "X" : k.isFilters(event) ? "Y" : typing && k.isPageDown(event) && root.pull() ? "RT"
+                : k.isDetails(event) ? "X" : k.isFilters(event) ? "Y" : typing && k.isPageDown(event) && root.pull("RT") ? "RT"
                 : k.isNextPage(event) ? "RB" : k.isPrevPage(event) ? "LB" : "";
             if (key) { event.accepted = true; if (!event.isAutoRepeat || typing && key === "X") act(key); }
             else if (mode === "art" && (event.key === Qt.Key_Left || event.key === Qt.Key_Right)) {

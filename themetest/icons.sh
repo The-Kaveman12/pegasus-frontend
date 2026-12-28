@@ -20,13 +20,13 @@ log(){ adb shell cat $C/lastrun.log | grep -aE "TT |theme.qml" | grep -avE "/art
 python3 themetest/pads.py
 for p in lt-both lt-axis rt-both; do adb push $p.json /data/local/tmp/ >/dev/null; done
 cnt(){ adb shell cat $C/lastrun.log | grep -ac "TT $1"; }
-pl(){ D0=$(cnt dark); P0=$(cnt panel); W0=$(cnt raw); adb shell uinput /data/local/tmp/$1.json 2>&1 | head -3 | sed 's/^/RES uinput /'; sleep 1; echo "RES $V $1 (3 pulls): raw presses $(($(cnt raw)-W0)), theme switched $(($(cnt dark)-D0)), panel opened $(($(cnt panel)-P0))"; }
+pl(){ D0=$(cnt dark); P0=$(cnt panel); W0=$(cnt raw); adb shell uinput /data/local/tmp/$1.json 2>&1 | head -3 | sed 's/^/RES uinput /'; sleep 9; echo "RES $V $1 (3 pulls): raw presses $(($(cnt raw)-W0)), theme switched $(($(cnt dark)-D0)), panel opened $(($(cnt panel)-P0))"; }
 for V in old new; do
   adb shell am force-stop $PKG; [ $V = old ] && touch -d 2026-01-01 themetest/theme-old.qml || touch -d 2026-01-02 themetest/theme-new.qml
   adb push themetest/theme-$V.qml $D/theme.qml >/dev/null; adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 13
-  pl lt-both; pl lt-axis; pl rt-both; k $B; sleep 1; k $B; sleep 1
+  pl lt-both; pl lt-axis; pl rt-both; k $B; sleep 1; pl lt-axis
 done
-adb shell pm clear nothing >/dev/null 2>&1
+adb shell am force-stop $PKG; sleep 1; adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 13
 SZ=$(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1); H=${SZ%x*}; W=${SZ#*x}
 shot "after pulls"; tapsw(){ adb shell input tap $((W - H*9/100 - H*34/100)) $((H*935/1000)); sleep 2; }
 tapsw; shot "after a tap"; k $PGD; sleep 4; k $X; sleep 2; shot "keyboard A"; k $PGD; sleep 3; shot "RT saves, panel stays closed"
