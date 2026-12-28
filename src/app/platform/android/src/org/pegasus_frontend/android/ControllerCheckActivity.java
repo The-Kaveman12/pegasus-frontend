@@ -192,6 +192,8 @@ public class ControllerCheckActivity extends Activity {
         final Map<String, String> m_events = new LinkedHashMap<>();
         final Runnable m_snapshot = this::snapshot;
         boolean m_listening = false;
+        boolean m_paused = false;
+        String m_formats;
         boolean m_touch_device;
         boolean m_touch_event;
         Runnable m_on_change;
@@ -205,6 +207,7 @@ public class ControllerCheckActivity extends Activity {
         private Recorder(Context context) {
             m_context = context;
             m_saved = context.getSharedPreferences("controller_check", MODE_PRIVATE);
+            m_formats = m_saved.getString("formats", "");
             m_touch_device = m_saved.getBoolean("touch_device", false);
             m_touch_event = m_saved.getBoolean("touch_event", false);
             try {
@@ -228,6 +231,7 @@ public class ControllerCheckActivity extends Activity {
             m_saved.edit()
                 .putString("states", new JSONArray(m_states).toString())
                 .putString("events", events.toString())
+                .putString("formats", m_formats)
                 .putBoolean("touch_device", m_touch_device)
                 .putBoolean("touch_event", m_touch_event)
                 .apply();
@@ -253,6 +257,7 @@ public class ControllerCheckActivity extends Activity {
         void clear() {
             m_states.clear();
             m_events.clear();
+            m_formats = "";
             m_touch_device = false;
             m_touch_event = false;
             snapshot();
@@ -264,6 +269,8 @@ public class ControllerCheckActivity extends Activity {
         }
 
         void snapshot() {
+            if (m_paused)
+                return;
             for (int id : InputDevice.getDeviceIds()) {
                 final InputDevice device = InputDevice.getDevice(id);
                 if (device != null && isExternal(device) && isTouchscreen(device))
@@ -323,6 +330,8 @@ public class ControllerCheckActivity extends Activity {
                 out.append("  ").append(entry.getKey()).append(": ").append(entry.getValue()).append('\n');
             if (m_events.isEmpty())
                 out.append("  none\n");
+            if (!m_formats.isEmpty())
+                out.append("\nWhat the controller says about its data:\n").append(m_formats);
             for (int i = m_states.size() - 1; i >= 0; i--)
                 out.append("\n#").append(i + 1).append(' ').append(m_states.get(i));
             return out.toString();
@@ -455,6 +464,7 @@ public class ControllerCheckActivity extends Activity {
         bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         final Button copy = button("Copy report", surface, accent, color, color_on, v -> copyReport());
         bar.addView(copy);
+        bar.addView(button("Read more", surface, accent, color, color_on, v -> readMore()));
         bar.addView(button("Start over", surface, accent, color, color_on, v -> m_recorder.clear()));
         bar.addView(button("Close", surface, accent, color, color_on, v -> finish()));
         page.addView(bar);
@@ -477,7 +487,8 @@ public class ControllerCheckActivity extends Activity {
             "1. With Razer's Virtual Controller off, connect the controller and press a few buttons here.\n"
             + "2. Leave this page open. In Razer Cortex, turn Virtual Controller on and start a touch game. Press some buttons you have mapped.\n"
             + "3. Come back here from the recent apps, without closing the game. Press the same buttons again.\n"
-            + "4. Choose Copy report.", 15, color);
+            + "4. Close the game and Razer Cortex. Choose Read more here, and allow access to the controller.\n"
+            + "5. Choose Copy report.", 15, color);
         steps.setLineSpacing(dp(3), 1);
         steps.setPadding(dp(20), dp(16), dp(20), dp(16));
         content.addView(steps);
@@ -536,6 +547,10 @@ public class ControllerCheckActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (m_permission != null) {
+            unregisterReceiver(m_permission);
+            m_permission = null;
+        }
         if (isFinishing()) {
             stopService(new Intent(this, WatchService.class));
             m_recorder.stop();
@@ -552,6 +567,141 @@ public class ControllerCheckActivity extends Activity {
         ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
             .setPrimaryClip(ClipData.newPlainText("Controller check", m_recorder.report()));
         Toast.makeText(this, "Report copied", Toast.LENGTH_SHORT).show();
+    }
+
+
+    // ---- Data formats of the controller ----
+
+    private static final String PERMISSION = "org.pegasus_frontend.android.CONTROLLER_CHECK_USB";
+    private android.content.BroadcastReceiver m_permission;
+    private boolean m_reading = false;
+
+    private UsbDevice findController(UsbManager manager) {
+        for (UsbDevice device : manager.getDeviceList().values()) {
+            if (device.getVendorId() == RAZER)
+                return device;
+        }
+        return null;
+    }
+
+    private void say(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+    }
+
+    private void readMore() {
+        final UsbManager manager = (UsbManager) getSystemService(USB_SERVICE);
+        final UsbDevice device = manager != null ? findController(manager) : null;
+        if (device == null) {
+            say("No Razer controller found on USB");
+            return;
+        }
+        if (manager.hasPermission(device)) {
+            readFormats(manager, device);
+            return;
+        }
+        if (m_permission == null) {
+            m_permission = new android.content.BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    // asks the system again, the content of the message is not trusted
+                    final UsbDevice found = findController(manager);
+                    if (found != null && manager.hasPermission(found))
+                        readFormats(manager, found);
+                    else
+                        say("Android did not allow access to the controller");
+                }
+            };
+            registerReceiver(m_permission, new android.content.IntentFilter(PERMISSION));
+        }
+        // The system adds its answer to this intent, so it has to be mutable
+        final int mutable = Build.VERSION.SDK_INT >= 31 ? android.app.PendingIntent.FLAG_MUTABLE : 0;
+        manager.requestPermission(device, android.app.PendingIntent.getBroadcast(
+            this, 0, new Intent(PERMISSION).setPackage(getPackageName()), mutable));
+    }
+
+    private void readFormats(UsbManager manager, UsbDevice device) {
+        if (m_reading)
+            return;
+        m_reading = true;
+        m_recorder.m_paused = true; // the controller disappears for a moment
+        say("Reading, the controller may stop for a moment");
+        new Thread(() -> {
+            String result;
+            try {
+                result = describeFormats(manager, device);
+            }
+            catch (RuntimeException e) {
+                result = "  could not read: " + e + "\n";
+            }
+            final String text = "  at " + Recorder.now() + "\n" + result;
+            m_handler.post(() -> {
+                m_recorder.m_formats = text;
+                m_recorder.save();
+            });
+            m_handler.postDelayed(() -> {
+                m_reading = false;
+                m_recorder.m_paused = false;
+                m_recorder.snapshot();
+                say(controllerWorks() ? "Done" : "Done. Unplug the controller and connect it again");
+            }, 2500);
+        }).start();
+    }
+
+    private static boolean controllerWorks() {
+        for (int id : InputDevice.getDeviceIds()) {
+            final InputDevice device = InputDevice.getDevice(id);
+            if (device != null && device.getVendorId() == RAZER && device.supportsSource(InputDevice.SOURCE_JOYSTICK))
+                return true;
+        }
+        return false;
+    }
+
+    // Uses only the standard USB request for reading a descriptor (GET_DESCRIPTOR).
+    // Nothing is ever written to the controller.
+    private static String describeFormats(UsbManager manager, UsbDevice device) {
+        final int GET_DESCRIPTOR = 0x06;
+        final int REPORT_DESCRIPTOR = 0x22;
+        final int FROM_INTERFACE = UsbConstants.USB_DIR_IN | 0x01;
+
+        final android.hardware.usb.UsbDeviceConnection link = manager.openDevice(device);
+        if (link == null)
+            return "  could not open the controller\n";
+
+        final StringBuilder out = new StringBuilder();
+        try {
+            final byte[] raw = link.getRawDescriptors();
+            if (raw != null)
+                out.append("  overview ").append(HidDescriptor.hex(raw, raw.length)).append('\n');
+            for (int i = 0; i < device.getInterfaceCount(); i++) {
+                final UsbInterface part = device.getInterface(i);
+                if (part.getInterfaceClass() != UsbConstants.USB_CLASS_HID)
+                    continue;
+                out.append("  part ").append(part.getId()).append(":\n");
+                if (!link.claimInterface(part, true)) {
+                    out.append("    in use by another app, close Razer Cortex and try again\n");
+                    continue;
+                }
+                try {
+                    final byte[] data = new byte[4096];
+                    final int length = link.controlTransfer(FROM_INTERFACE, GET_DESCRIPTOR,
+                        REPORT_DESCRIPTOR << 8, part.getId(), data, data.length, 1000);
+                    if (length <= 0) {
+                        out.append("    no answer\n");
+                        continue;
+                    }
+                    for (String line : HidDescriptor.summarize(data, length))
+                        out.append("    ").append(line).append('\n');
+                    out.append("    raw ").append(HidDescriptor.hex(data, length)).append('\n');
+                }
+                finally {
+                    link.releaseInterface(part); // Android takes the controller back
+                }
+            }
+        }
+        finally {
+            link.close();
+        }
+        return out.toString();
     }
 
 
