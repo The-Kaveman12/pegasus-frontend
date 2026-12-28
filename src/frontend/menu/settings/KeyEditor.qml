@@ -15,6 +15,7 @@
 // along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 
+import "../../ui"
 import "common"
 import "keyeditor"
 import "qrc:/qmlutils" as PegasusUtils
@@ -56,11 +57,21 @@ FocusScope {
         z: 2
     }
 
+    ScreenFooter {
+        id: footer
+        z: 2
+        hints: [
+            { key: "A", label: qsTr("Change") + api.tr },
+            { key: "B", label: qsTr("Back") + api.tr },
+        ]
+        onTapped: if (key === "B") root.close()
+    }
+
     KeyEditorResetButton {
         anchors.bottom: header.bottom
-        anchors.bottomMargin: vpx(16)
-        anchors.right: header.horizontalCenter
-        anchors.rightMargin: header.width * -0.4
+        anchors.bottomMargin: vpx(36)
+        anchors.right: header.right
+        anchors.rightMargin: vpx(65)
         z: 2
 
         KeyNavigation.down: content
@@ -72,9 +83,9 @@ FocusScope {
 
         anchors.top: header.bottom
         anchors.topMargin: vpx(30)
-        anchors.bottom: parent.bottom
+        anchors.bottom: footer.top
         anchors.horizontalCenter: parent.horizontalCenter
-        width: parent.width * 0.5
+        width: parent.width * 0.55
 
         focus: true
 
@@ -95,6 +106,7 @@ FocusScope {
         }
 
         spacing: vpx(15)
+        displayMarginEnd: footer.height
         displayMarginBeginning: header.height + anchors.topMargin
         highlightMoveDuration: 150
         highlightRangeMode: ListView.ApplyRange

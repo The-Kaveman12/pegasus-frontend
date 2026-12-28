@@ -78,6 +78,7 @@ FocusScope {
 
         width: parent.width
         height: submenu.height
+        opacity: submenu.height ? Math.min(1, heightDiff / submenu.height) : 0
 
         property int heightDiff: root.height - head.height
 
@@ -94,6 +95,8 @@ FocusScope {
         Column {
             id: submenu
             width: parent.width
+            topPadding: vpx(10)
+            spacing: vpx(10)
         }
     }
 

@@ -19,7 +19,5 @@ import QtQuick 2.8
 
 GenericMenuItem {
     z: 1000
-    activeColor: "#555"
-    inactiveColor: "#333"
-    textSizePx: vpx(50)
+    textSizePx: vpx(28)
 }

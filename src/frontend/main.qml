@@ -15,6 +15,7 @@
 // along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 
+import "ui"
 import "qrc:/qmlutils" as PegasusUtils
 import QtQuick 2.8
 import QtQuick.Window 2.2
@@ -26,7 +27,7 @@ Window {
     width: 1280
     height: 720
     title: "Pegasus"
-    color: "#fafbfc"
+    color: global.look.bgTop
 
     visibility: Internal.settings.fullscreen
                 ? Window.FullScreen : Window.AutomaticVisibility
@@ -36,6 +37,11 @@ Window {
         Internal.system.quit();
     }
 
+    // The menus use the font of the theme, if it comes with a font.ttf
+    FontLoader {
+        id: themeFont
+        source: String(Internal.settings.themes.currentQmlPath).replace(/[^\/]*$/, "font.ttf")
+    }
     FontLoader { id: sansFont; source: "/fonts/Roboto-Regular.ttf" }
     FontLoader { id: sansBoldFont; source: "/fonts/Roboto-Bold.ttf" }
     FontLoader { id: monoFont; source: "/fonts/RobotoMono-Regular.ttf" }
@@ -55,7 +61,14 @@ Window {
             readonly property string condensed: condensedFont.name
             readonly property string condensedBold: condensedBoldFont.name
             readonly property string mono: monoFont.name
+            readonly property string menu: themeFont.status === FontLoader.Ready ? themeFont.name : "sans-serif"
         }
+
+        // Themes can offer a light and a dark look, the menus follow it
+        function savedDark() {
+            return api.memory.has("dark") ? api.memory.get("dark") === true : true;
+        }
+        property Look look: Look { dark: global.savedDark() }
     }
 
 
@@ -208,6 +221,10 @@ Window {
                 { "title": qsTr("Error"), "message": msg });
             genericMessage.focus = true;
         }
+    }
+    Connections {
+        target: api.memory
+        function onDataChanged() { global.look.dark = global.savedDark(); }
     }
     Connections {
         target: Internal.scanner

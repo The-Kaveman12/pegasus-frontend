@@ -27,11 +27,6 @@ FocusScope {
     visible: x < Window.window.width
 
 
-    Rectangle {
-        anchors.fill: parent
-        color: "#222"
-    }
-
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.RightButton

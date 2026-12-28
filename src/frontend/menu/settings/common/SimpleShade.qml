@@ -24,8 +24,8 @@ Rectangle {
     signal clicked
 
     anchors.fill: parent
-    color: "#000"
-    opacity: 0.3
+    color: global.look.shade
+    opacity: global.look.shadeOpacity
 
     MouseArea {
         anchors.fill: parent

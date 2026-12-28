@@ -2,7 +2,7 @@
 <resources>
     <style name="PegasusMain" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
         <item name="android:colorPrimary">@color/pegasus_bg</item>
-        <item name="android:windowBackground">@color/pegasus_splash</item>
+        <item name="android:windowBackground">@drawable/splash_fill</item>
         <item name="android:windowFullscreen">true</item>
         <item name="android:windowAllowReturnTransitionOverlap">true</item>
         <item name="android:windowAllowEnterTransitionOverlap">true</item>

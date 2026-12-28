@@ -68,7 +68,7 @@ FocusScope {
             id: titleBar
             width: parent.width
             height: titleText.height
-            color: "#444"
+            color: global.look.panel
 
             Text {
                 id: titleText
@@ -77,9 +77,9 @@ FocusScope {
                 anchors.horizontalCenter: parent.horizontalCenter
 
                 text: qsTr("This game has multiple entries, which one would you like to launch?") + api.tr
-                color: "#eee"
+                color: global.look.text
                 font.pixelSize: root.titleTextSize
-                font.family: globalFonts.sans
+                font.family: global.fonts.menu
 
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
@@ -92,7 +92,7 @@ FocusScope {
         Rectangle {
             width: parent.width
             height: Math.min(entryList.fullHeight, root.height * 0.5)
-            color: "#333"
+            color: global.look.well
 
             ListView {
                 id: entryList
@@ -120,7 +120,7 @@ FocusScope {
 
                     width: dialogBox.width
                     height: entryList.itemHeight
-                    color: highlighted ? "#585858" : "transparent"
+                    color: highlighted ? global.look.accent : "transparent"
 
                     Keys.onPressed: {
                         if (api.keys.isAccept(event) && !event.isAutoRepeat) {
@@ -133,10 +133,10 @@ FocusScope {
                         id: label
                         anchors.centerIn: parent
                         text: modelData.name
-                        color: "#eee"
+                        color: highlighted ? global.look.accentText : global.look.text
                         font {
                             pixelSize: root.textSize
-                            family: globalFonts.sans
+                            family: global.fonts.menu
                         }
                     }
 
@@ -155,7 +155,7 @@ FocusScope {
     states: [
         State {
             name: "open"
-            PropertyChanges { target: shade; opacity: 0.8 }
+            PropertyChanges { target: shade; opacity: global.look.shadeOpacity }
             PropertyChanges { target: dialogBox; scale: 1 }
         }
     ]

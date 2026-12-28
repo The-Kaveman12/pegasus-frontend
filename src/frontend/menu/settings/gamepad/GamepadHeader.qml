@@ -15,38 +15,13 @@
 // along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 
-import QtQuick 2.0
+import "../../../ui"
+import QtQuick 2.15
 
 
-Item {
-    property alias text: title.text
-
-    anchors.left: parent.left
-    anchors.right: parent.right
+TitleBubble {
+    anchors.horizontalCenter: parent.horizontalCenter
     anchors.top: parent.top
-    height: vpx(74)
-
+    anchors.topMargin: vpx(18)
     z: 2
-
-    Text {
-        id: title
-
-        color: "#eee"
-        font.pixelSize: vpx(36)
-        font.family: global.fonts.condensed
-        // font.bold: true
-
-        anchors.left: parent.left
-        anchors.leftMargin: parent.width * 0.08
-        anchors.verticalCenter: parent.verticalCenter
-    }
-
-    Rectangle {
-        width: parent.width * 0.97
-        height: vpx(1)
-        color: "#555"
-
-        anchors.bottom: parent.bottom
-        anchors.horizontalCenter: parent.horizontalCenter
-    }
 }

@@ -15,7 +15,8 @@
 // along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 
-import QtQuick 2.0
+import "../ui"
+import QtQuick 2.15
 
 
 FocusScope {
@@ -25,8 +26,8 @@ FocusScope {
     property alias message: messageText.text
     property alias symbol: symbolText.text
 
-    property int textSize: vpx(20)
-    property int titleTextSize: vpx(22)
+    property int textSize: vpx(21)
+    property int titleTextSize: vpx(30)
 
     signal accept()
     signal cancel()
@@ -55,157 +56,68 @@ FocusScope {
     }
 
     // actual dialog
-    MouseArea {
-        anchors.centerIn: parent
-        width: dialogBox.width
-        height: dialogBox.height
-    }
-    Column {
+    Rectangle {
         id: dialogBox
 
-        width: parent.height * 0.66
+        width: Math.min(parent.width * 0.8, vpx(560))
+        height: content.height + vpx(56)
+        radius: vpx(32)
+        color: global.look.panel
         anchors.centerIn: parent
         scale: 0.5
+        opacity: 0
 
-        Behavior on scale { NumberAnimation { duration: 125 } }
+        Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack } }
+        Behavior on opacity { NumberAnimation { duration: 125 } }
 
-        // title bar
-        Rectangle {
-            id: titleBar
-            width: parent.width
-            height: root.titleTextSize * 2.25
-            color: "#333"
+        MouseArea { anchors.fill: parent }
+
+        Column {
+            id: content
+            anchors.centerIn: parent
+            width: parent.width - vpx(64)
+            spacing: vpx(18)
 
             Text {
                 id: titleText
+                width: parent.width
+                color: global.look.text
+                font { bold: true; pixelSize: root.titleTextSize; family: global.fonts.menu }
 
-                anchors {
-                    verticalCenter: parent.verticalCenter
-                    left: parent.left
-                    leftMargin: root.titleTextSize * 0.75
-                }
-
-                color: "#eee"
-                font {
-                    bold: true
-                    pixelSize: root.titleTextSize
-                    family: globalFonts.sans
+                Text {
+                    id: symbolText
+                    anchors.right: parent.right
+                    color: global.look.accent
+                    font: titleText.font
                 }
             }
-
-            Text {
-                id: symbolText
-
-                anchors {
-                    verticalCenter: parent.verticalCenter
-                    right: parent.right
-                    rightMargin: root.titleTextSize * 0.75
-                }
-
-                color: "#6ff"
-                font {
-                    bold: true
-                    pixelSize: root.titleTextSize
-                    family: globalFonts.sans
-                }
-            }
-        }
-
-
-        // text area
-        Rectangle {
-            width: parent.width
-            height: messageText.height + 3 * root.textSize
-            color: "#555"
 
             Text {
                 id: messageText
-
-                anchors.centerIn: parent
-                width: parent.width - 2 * root.textSize
-
+                width: parent.width
                 wrapMode: Text.WordWrap
-                horizontalAlignment: Text.AlignHCenter
-
-                color: "#eee"
-                font {
-                    pixelSize: root.textSize
-                    family: globalFonts.sans
-                }
+                color: global.look.text
+                lineHeight: 1.15
+                font { pixelSize: root.textSize; family: global.fonts.menu }
             }
-        }
 
-        // button row
-        Row {
-            width: parent.width
-            height: root.textSize * 2
+            Row {
+                width: parent.width
+                spacing: vpx(16)
 
-            Rectangle {
-                id: okButton
-
-                width: parent.width * 0.5
-                height: root.textSize * 2.25
-                color: (focus || okMouseArea.containsMouse) ? "#3c4" : "#666"
-
-                Keys.onPressed: {
-                    if (api.keys.isAccept(event) && !event.isAutoRepeat) {
-                        event.accepted = true;
-                        root.accept();
-                    }
-                }
-
-                Text {
-                    anchors.centerIn: parent
-
+                PillButton {
+                    id: okButton
+                    width: (parent.width - parent.spacing) / 2
                     text: qsTr("Ok") + api.tr
-                    color: "#eee"
-                    font {
-                        pixelSize: root.textSize
-                        family: globalFonts.sans
-                    }
+                    onActivated: root.accept()
                 }
-
-                MouseArea {
-                    id: okMouseArea
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    onClicked: root.accept()
-                }
-            }
-
-            Rectangle {
-                id: cancelButton
-
-                focus: true
-
-                width: parent.width * 0.5
-                height: root.textSize * 2.25
-                color: (focus || cancelMouseArea.containsMouse) ? "#f43" : "#666"
-
-                KeyNavigation.left: okButton
-                Keys.onPressed: {
-                    if (api.keys.isAccept(event) && !event.isAutoRepeat) {
-                        event.accepted = true;
-                        root.cancel();
-                    }
-                }
-
-                Text {
-                    anchors.centerIn: parent
-
+                PillButton {
+                    id: cancelButton
+                    focus: true
+                    width: okButton.width
                     text: qsTr("Cancel") + api.tr
-                    color: "#eee"
-                    font {
-                        pixelSize: root.textSize
-                        family: globalFonts.sans
-                    }
-                }
-
-                MouseArea {
-                    id: cancelMouseArea
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    onClicked: root.cancel()
+                    KeyNavigation.left: okButton
+                    onActivated: root.cancel()
                 }
             }
         }
@@ -214,8 +126,8 @@ FocusScope {
     states: [
         State {
             name: "open"
-            PropertyChanges { target: shade; opacity: 0.8 }
-            PropertyChanges { target: dialogBox; scale: 1 }
+            PropertyChanges { target: shade; opacity: global.look.shadeOpacity }
+            PropertyChanges { target: dialogBox; scale: 1; opacity: 1 }
         }
     ]
 }

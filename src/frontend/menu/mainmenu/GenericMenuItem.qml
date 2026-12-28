@@ -15,11 +15,10 @@
 // along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 
-import QtQuick 2.8
+import QtQuick 2.15
 
 Rectangle {
-    property color activeColor
-    property color inactiveColor
+    readonly property bool highlighted: selected || mouseArea.containsMouse
     property bool selected: false
 
     property int textSizePx
@@ -28,8 +27,9 @@ Rectangle {
     signal activated()
 
     width: parent.width
-    height: textSizePx * 2
-    color: selected || mouseArea.containsMouse ? activeColor : inactiveColor
+    height: textSizePx * 2.3
+    radius: height / 2
+    color: highlighted ? global.look.accent : global.look.surface
 
     Keys.onPressed: {
         if (api.keys.isAccept(event) && !event.isAutoRepeat) {
@@ -41,14 +41,14 @@ Rectangle {
     Text {
         id: itemLabel
         anchors {
-            right: parent.right; rightMargin: vpx(32)
+            left: parent.left; leftMargin: vpx(30)
             verticalCenter: parent.verticalCenter
         }
-        color: "#eee"
+        color: highlighted ? global.look.accentText : global.look.text
         font {
             bold: true
             pixelSize: textSizePx
-            family: globalFonts.condensed
+            family: global.fonts.menu
         }
     }
 

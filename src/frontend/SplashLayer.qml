@@ -23,8 +23,8 @@ Rectangle {
     id: root
     anchors.fill: parent
     gradient: Gradient {
-        GradientStop { position: 0.0; color: "#fafbfc" }
-        GradientStop { position: 1.0; color: "#dfe4ea" }
+        GradientStop { position: 0.0; color: global.look.bgTop }
+        GradientStop { position: 1.0; color: global.look.bgBottom }
     }
 
     property real progress: 0
@@ -60,7 +60,7 @@ Rectangle {
                 Text {
                     id: letter
                     text: modelData
-                    color: "#4a525c"
+                    color: global.look.text
                     font.family: nunito.name
                     font.pixelSize: vpx(120)
                     opacity: 0
@@ -77,8 +77,8 @@ Rectangle {
                         }
                         // a quick accent-colored ripple once the word is in
                         PauseAnimation { duration: 80 }
-                        ColorAnimation { target: letter; property: "color"; to: "#22b5e8"; duration: 100 }
-                        ColorAnimation { target: letter; property: "color"; to: "#4a525c"; duration: 220 }
+                        ColorAnimation { target: letter; property: "color"; to: global.look.accent; duration: 100 }
+                        ColorAnimation { target: letter; property: "color"; to: global.look.text; duration: 220 }
                     }
                 }
             }
@@ -93,12 +93,12 @@ Rectangle {
         width: word.width
         height: vpx(10)
         radius: height / 2
-        color: "#22000000"
+        color: global.look.line
 
         Rectangle {
             height: parent.height
             radius: height / 2
-            color: "#22b5e8"
+            color: global.look.accent
             width: Math.max(height, parent.width * Math.min(1, root.progress))
         }
     }
@@ -107,7 +107,7 @@ Rectangle {
         id: gameCounter
         visible: showDataProgressText
 
-        color: "#7a838e"
+        color: global.look.faintText
         font.pixelSize: vpx(18)
         font.family: nunito.name
 

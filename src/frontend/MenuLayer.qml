@@ -16,6 +16,7 @@
 
 
 import "menu/mainmenu"
+import "ui"
 import QtQuick 2.0
 
 
@@ -47,28 +48,12 @@ FocusScope {
 
     Rectangle {
         id: shade
-        anchors.left: parent.left
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        anchors.right: menuPanel.left
+        anchors.fill: parent
 
-        color: "black"
-        opacity: root.focus ? 0.75 : 0
-        visible: opacity > 0.001 && width > 0
+        color: global.look.shade
+        opacity: root.focus ? global.look.shadeOpacity : 0
+        visible: opacity > 0.001
         Behavior on opacity { NumberAnimation { duration: 300 } }
-
-        Text {
-            id: revision
-
-            text: Internal.meta.gitRevision + ", " + Internal.meta.gitDate
-            color: "#eee"
-            font.pixelSize: vpx(12)
-            font.family: global.fonts.mono
-
-            anchors.left: parent.left
-            anchors.bottom: parent.bottom
-            anchors.margins: vpx(10)
-        }
 
         MouseArea {
             anchors.fill: parent
@@ -105,9 +90,10 @@ FocusScope {
         onFocusChanged: if (item) item.focus = focus;
         onLoaded: item.focus = focus
 
-        Rectangle {
+        MenuBackground {
             anchors.fill: parent
-            color: "#222"
+            active: root.state === "sub"
+            visible: subscreen.x < root.width
             z: -1
         }
     }

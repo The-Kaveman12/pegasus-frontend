@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Same colors as the loading screen in SplashLayer.qml -->
+<!-- Same colors as bgTop and bgBottom in ui/Look.qml -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <gradient android:angle="270" android:startColor="#fafbfc" android:endColor="#dfe4ea" />
+    <gradient android:angle="270" android:startColor="#ffffff" android:endColor="#dce6ee" />
 </shape>

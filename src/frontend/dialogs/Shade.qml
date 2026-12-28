@@ -22,7 +22,7 @@ Rectangle {
     signal cancel()
 
     anchors.fill: parent
-    color: "#000"
+    color: global.look.shade
 
     opacity: 0
     visible: opacity > 0

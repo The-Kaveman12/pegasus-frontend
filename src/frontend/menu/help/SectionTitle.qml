@@ -28,9 +28,9 @@ Column {
     Text {
         id: title
 
-        color: "#eee"
+        color: global.look.text
         font.pixelSize: fontSize
-        font.family: globalFonts.sans
+        font.family: global.fonts.menu
         font.bold: true
 
         width: parent.width
@@ -41,6 +41,6 @@ Column {
     Rectangle {
         width: parent.width
         height: vpx(2)
-        color: "#555"
+        color: global.look.line
     }
 }

@@ -3,6 +3,13 @@
         <file>main.qml</file>
         <file>MenuLayer.qml</file>
         <file>SplashLayer.qml</file>
+        <file>ui/ButtonHints.qml</file>
+        <file>ui/Look.qml</file>
+        <file>ui/MenuBackground.qml</file>
+        <file>ui/PillButton.qml</file>
+        <file>ui/RowPill.qml</file>
+        <file>ui/ScreenFooter.qml</file>
+        <file>ui/TitleBubble.qml</file>
         <file>assets/dir-icon.png</file>
         <file>assets/logo.png</file>
         <file>assets/Nunito-Splash.ttf</file>

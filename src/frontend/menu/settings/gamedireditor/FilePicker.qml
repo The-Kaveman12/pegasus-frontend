@@ -51,9 +51,9 @@ FocusScope {
     Rectangle {
         id: shade
         anchors.fill: parent
-        color: "#000"
+        color: global.look.shade
 
-        opacity: 0.3
+        opacity: global.look.shadeOpacity
 
         MouseArea {
             anchors.fill: parent
@@ -66,8 +66,8 @@ FocusScope {
     Rectangle {
         height: parent.height * 0.9
         width: height * 1.5
-        color: "#444"
-        radius: vpx(8)
+        color: global.look.panel
+        radius: vpx(32)
 
         anchors.centerIn: parent
 
@@ -80,8 +80,8 @@ FocusScope {
             id: info
             text: qsTr("Select a collection file below (metadata.pegasus.txt or metadata.txt).\n"
                      + "The directory of the file will then be added to the list.")
-            color: "#ee4"
-            font.family: globalFonts.sans
+            color: global.look.text
+            font.family: global.fonts.menu
             font.pixelSize: vpx(18)
             lineHeight: 1.15
 
@@ -104,15 +104,16 @@ FocusScope {
                 id: path
                 width: parent.width
                 height: pathText.height
-                color: "#222"
+                color: global.look.surface
+                radius: vpx(20)
 
                 Text {
                     id: pathText
                     text: folderModel.folder
                     width: parent.width
 
-                    color: "#bbb"
-                    font.family: globalFonts.sans
+                    color: global.look.faintText
+                    font.family: global.fonts.menu
                     font.pixelSize: vpx(18)
 
                     lineHeight: 2.5
@@ -125,7 +126,9 @@ FocusScope {
                 width: parent.width
                 anchors.top: path.bottom
                 anchors.bottom: parent.bottom
-                color: "#333"
+                anchors.topMargin: vpx(8)
+                color: global.look.well
+                radius: vpx(20)
 
                 ListView {
                     id: list
@@ -151,7 +154,8 @@ FocusScope {
         Rectangle {
             readonly property bool highlighted: ListView.isCurrentItem || mouseArea.containsMouse
 
-            color: highlighted ? "#566" : "transparent"
+            color: highlighted ? global.look.accent : "transparent"
+            radius: vpx(20)
             width: ListView.view.width
             height: label.height
 
@@ -192,9 +196,9 @@ FocusScope {
                 verticalAlignment: Text.AlignVCenter
                 lineHeight: 2.5
 
-                color: "#eee"
+                color: highlighted ? global.look.accentText : global.look.text
                 font.bold: !isDir
-                font.family: globalFonts.sans
+                font.family: global.fonts.menu
                 font.pixelSize: vpx(18)
 
                 anchors.left: icon.right

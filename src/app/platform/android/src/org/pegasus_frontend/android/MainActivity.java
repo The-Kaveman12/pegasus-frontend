@@ -62,6 +62,68 @@ public class MainActivity extends org.qtproject.qt5.android.bindings.QtActivity 
     }
 
 
+    // The theme can be light or dark, and the loading screen matches it. This is
+    // the same choice that main.qml reads: "dark" in the saved data of the theme
+    private static boolean usesDarkLook(Context context) {
+        try {
+            final File config = new File(context.getExternalFilesDir(null), "pegasus-frontend");
+            String theme = "";
+            for (String line : readText(new File(config, "settings.txt")).split("\n")) {
+                if (line.startsWith("general.theme:"))
+                    theme = new File(line.substring(line.indexOf(':') + 1).trim()).getName();
+            }
+            final File saved = new File(config, "theme_settings/" + theme + ".json");
+            if (!theme.isEmpty() && saved.isFile())
+                return new org.json.JSONObject(readText(saved)).optBoolean("dark", true);
+        }
+        catch (Exception e) {
+            android.util.Log.w("Pegasus", "Could not read the look of the theme: " + e);
+        }
+        return true;
+    }
+
+    private static String readText(File file) throws java.io.IOException {
+        final ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (java.io.FileInputStream in = new java.io.FileInputStream(file)) {
+            final byte[] buffer = new byte[8192];
+            int count;
+            while ((count = in.read(buffer)) > 0)
+                out.write(buffer, 0, count);
+        }
+        return out.toString("UTF-8");
+    }
+
+    // Selects between the normal and the "-night" resources of this activity
+    @Override
+    protected void attachBaseContext(Context base) {
+        super.attachBaseContext(base);
+        final android.content.res.Configuration config = new android.content.res.Configuration();
+        config.fontScale = 0; // keep the setting of the phone
+        config.uiMode = usesDarkLook(base)
+            ? android.content.res.Configuration.UI_MODE_NIGHT_YES
+            : android.content.res.Configuration.UI_MODE_NIGHT_NO;
+        applyOverrideConfiguration(config);
+    }
+
+    // Android draws the very first screen by itself, before the app runs.
+    // It remembers which look to use for that
+    private void rememberLook() {
+        if (Build.VERSION.SDK_INT < 31)
+            return;
+        final android.app.UiModeManager manager =
+            (android.app.UiModeManager) getSystemService(Context.UI_MODE_SERVICE);
+        manager.setApplicationNightMode(usesDarkLook(this)
+            ? android.app.UiModeManager.MODE_NIGHT_YES
+            : android.app.UiModeManager.MODE_NIGHT_NO);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        rememberLook();
+    }
+
+
     // The window gets its final look before it is first shown, so that nothing
     // moves or changes color while the app is loading
     @Override

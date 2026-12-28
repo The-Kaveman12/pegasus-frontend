@@ -1,5 +1,5 @@
 // Pegasus Frontend
-// Copyright (C) 2017-2018  Mátyás Mustoha
+// Copyright (C) 2017-2021  Mátyás Mustoha
 //
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU General Public License as published by
@@ -15,18 +15,19 @@
 // along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 
-import QtQuick 2.6
+import QtQuick 2.15
 
 
 Text {
     property bool first: false
 
-    color: "#bbb"
+    color: global.look.faintText
 
-    font.pixelSize: vpx(22)
-    font.family: globalFonts.sans
-    font.capitalization: Font.AllUppercase
-    font.italic: true
+    font.pixelSize: vpx(20)
+    font.family: global.fonts.menu
+    font.bold: true
 
-    topPadding: font.pixelSize * (first ? 0.25 : 2.25)
+    leftPadding: vpx(28)
+    topPadding: font.pixelSize * (first ? 0.25 : 1.4)
+    bottomPadding: font.pixelSize * 0.3
 }

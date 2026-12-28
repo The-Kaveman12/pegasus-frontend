@@ -28,7 +28,6 @@ FocusScope {
     id: root
 
     readonly property var currentPad: gamepadView.model.get(gamepadView.currentIndex)
-    readonly property url listArrow: "qrc:/frontend/assets/gamepad/list-arrow.png"
 
     signal close
 
@@ -180,8 +179,8 @@ FocusScope {
 
         Text {
             text: qsTr("No gamepads connected") + api.tr
-            color: "#eee"
-            font.family: global.fonts.condensed
+            color: global.look.text
+            font.family: global.fonts.menu
             font.pixelSize: vpx(30)
 
             anchors.verticalCenter: parent.verticalCenter
@@ -206,7 +205,7 @@ FocusScope {
 
                 anchors.left: parent.left
                 anchors.right: parent.right
-                height: vpx(80)
+                height: vpx(64)
                 clip: true
 
                 highlightRangeMode: ListView.ApplyRange
@@ -219,7 +218,7 @@ FocusScope {
                 model: Internal.gamepad.devices
                 delegate: Text {
                     text: modelData.name
-                    color: "#eee"
+                    color: ListView.view.focus ? global.look.accentText : global.look.text
 
                     width: ListView.view.width
                     height: ListView.view.height
@@ -229,36 +228,34 @@ FocusScope {
                     leftPadding: vpx(26)
                     rightPadding: leftPadding
 
-                    font.family: global.fonts.condensed
+                    font.family: global.fonts.menu
                     font.pixelSize: vpx(30)
                 }
 
                 Rectangle {
                     anchors.fill: parent
-                    color: "#404040"
+                    color: global.look.accent
+                    radius: vpx(20)
                     z: -1
                     visible: parent.focus
                 }
             }
-            Image {
-                source: listArrow
+            Text {
+                text: "\u2039"
+                color: global.look.accent
+                font { family: global.fonts.menu; pixelSize: vpx(48); bold: true }
                 anchors.right: gamepadView.left
-                anchors.rightMargin: width * 0.5
+                anchors.rightMargin: vpx(12)
                 anchors.verticalCenter: gamepadView.verticalCenter
-                height: gamepadView.height * 0.25
-                fillMode: Image.PreserveAspectFit
-
-                scale: -1
                 visible: gamepadView.focus && 0 < gamepadView.currentIndex
             }
-            Image {
-                source: listArrow
+            Text {
+                text: "\u203a"
+                color: global.look.accent
+                font { family: global.fonts.menu; pixelSize: vpx(48); bold: true }
                 anchors.left: gamepadView.right
-                anchors.leftMargin: width * 0.5
+                anchors.leftMargin: vpx(12)
                 anchors.verticalCenter: gamepadView.verticalCenter
-                height: gamepadView.height * 0.25
-                fillMode: Image.PreserveAspectFit
-
                 visible: gamepadView.focus && gamepadView.currentIndex < (gamepadView.count - 1)
             }
 
@@ -342,8 +339,6 @@ FocusScope {
                     : ""
             }
         }
-
-        GamepadFooter {}
     }
 
 
@@ -368,5 +363,10 @@ FocusScope {
     PegasusUtils.HorizontalSwipeArea {
         anchors.fill: parent
         onSwipeRight: root.close()
+    }
+
+    GamepadFooter {
+        visible: !recorder.visible
+        onTapped: if (key === "B") root.close()
     }
 }

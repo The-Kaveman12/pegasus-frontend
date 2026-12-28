@@ -15,12 +15,12 @@
 // along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 
-import QtQuick 2.0
+import "../ui"
+import QtQuick 2.15
 
 
-Rectangle {
+MenuBackground {
     anchors.fill: parent
-    color: "#000"
 
     property alias title: txtTitle.text
     property alias details: txtDescription.text
@@ -31,16 +31,16 @@ Rectangle {
     readonly property int detailsTextSize: vpx(18)
     readonly property int instructionTextSize: vpx(20)
 
-    readonly property color titleColor: "#eee"
-    readonly property color detailsColor: "#ccc"
-    readonly property color instructionColor: "#fb5"
+    readonly property color titleColor: global.look.text
+    readonly property color detailsColor: global.look.text
+    readonly property color instructionColor: global.look.accent
 
 
     Column {
         spacing: detailsTextSize * 1.5
 
         anchors {
-            left: parent.left; leftMargin: vpx(50)
+            left: parent.left; leftMargin: vpx(80)
             right: parent.horizontalCenter
             verticalCenter: parent.verticalCenter
         }
@@ -52,7 +52,7 @@ Rectangle {
             color: titleColor
             font.bold: true
             font.pixelSize: titleTextSize
-            font.family: globalFonts.sans
+            font.family: global.fonts.menu
         }
 
         Text {
@@ -64,7 +64,7 @@ Rectangle {
 
             color: detailsColor
             font.pixelSize: detailsTextSize
-            font.family: globalFonts.sans
+            font.family: global.fonts.menu
         }
 
         Text {
@@ -76,7 +76,7 @@ Rectangle {
 
             color: instructionColor
             font.pixelSize: instructionTextSize
-            font.family: globalFonts.sans
+            font.family: global.fonts.menu
         }
 
         Text {
@@ -88,7 +88,7 @@ Rectangle {
 
             color: detailsColor
             font.pixelSize: detailsTextSize
-            font.family: globalFonts.sans
+            font.family: global.fonts.menu
         }
     }
 }

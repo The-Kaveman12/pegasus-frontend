@@ -16,7 +16,8 @@
 
 
 // FIXME: This file is mostly a duplicate of the other dialogs
-import QtQuick 2.0
+import "../ui"
+import QtQuick 2.15
 
 
 FocusScope {
@@ -25,8 +26,8 @@ FocusScope {
     property alias title: titleText.text
     property alias message: messageText.text
 
-    property int textSize: vpx(18)
-    property int titleTextSize: vpx(20)
+    property int textSize: vpx(21)
+    property int titleTextSize: vpx(30)
 
     signal close()
 
@@ -51,101 +52,49 @@ FocusScope {
     }
 
     // actual dialog
-    MouseArea {
-        anchors.centerIn: parent
-        width: dialogBox.width
-        height: dialogBox.height
-    }
-    Column {
+    Rectangle {
         id: dialogBox
 
-        width: parent.height * 0.8
+        width: Math.min(parent.width * 0.8, vpx(560))
+        height: content.height + vpx(56)
+        radius: vpx(32)
+        color: global.look.panel
         anchors.centerIn: parent
         scale: 0.5
+        opacity: 0
 
-        Behavior on scale { NumberAnimation { duration: 125 } }
+        Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack } }
+        Behavior on opacity { NumberAnimation { duration: 125 } }
 
-        // title bar
-        Rectangle {
-            id: titleBar
-            width: parent.width
-            height: root.titleTextSize * 2.25
-            color: "#333"
+        MouseArea { anchors.fill: parent }
+
+        Column {
+            id: content
+            anchors.centerIn: parent
+            width: parent.width - vpx(64)
+            spacing: vpx(18)
 
             Text {
                 id: titleText
-
-                anchors {
-                    verticalCenter: parent.verticalCenter
-                    left: parent.left
-                    leftMargin: root.titleTextSize * 0.75
-                }
-
-                color: "#eee"
-                font {
-                    bold: true
-                    pixelSize: root.titleTextSize
-                    family: globalFonts.sans
-                }
+                width: parent.width
+                color: global.look.text
+                font { bold: true; pixelSize: root.titleTextSize; family: global.fonts.menu }
             }
-        }
-
-
-        // text area
-        Rectangle {
-            width: parent.width
-            height: messageText.height + 3 * root.textSize
-            color: "#555"
 
             Text {
                 id: messageText
-
-                anchors.centerIn: parent
-                width: parent.width - 2 * root.textSize
-
+                width: parent.width
                 wrapMode: Text.WordWrap
-                horizontalAlignment: Text.AlignHCenter
-
-                color: "#eee"
-                font {
-                    pixelSize: root.textSize
-                    family: globalFonts.sans
-                }
-            }
-        }
-
-        // button row
-        Rectangle {
-            id: closeButton
-            width: parent.width
-            height: root.textSize * 2.25
-            color: (focus || closeMouseArea.containsMouse) ? "#4ae" : "#666"
-
-            focus: true
-
-            Keys.onPressed: {
-                if (api.keys.isAccept(event) && !event.isAutoRepeat) {
-                    event.accepted = true;
-                    root.close();
-                }
+                color: global.look.text
+                lineHeight: 1.15
+                font { pixelSize: root.textSize; family: global.fonts.menu }
             }
 
-            Text {
-                anchors.centerIn: parent
-
+            PillButton {
+                focus: true
+                width: parent.width
                 text: qsTr("Ok") + api.tr
-                color: "#eee"
-                font {
-                    pixelSize: root.textSize
-                    family: globalFonts.sans
-                }
-            }
-
-            MouseArea {
-                id: closeMouseArea
-                anchors.fill: parent
-                hoverEnabled: true
-                onClicked: root.close()
+                onActivated: root.close()
             }
         }
     }
@@ -153,8 +102,8 @@ FocusScope {
     states: [
         State {
             name: "open"
-            PropertyChanges { target: shade; opacity: 0.8 }
-            PropertyChanges { target: dialogBox; scale: 1 }
+            PropertyChanges { target: shade; opacity: global.look.shadeOpacity }
+            PropertyChanges { target: dialogBox; scale: 1; opacity: 1 }
         }
     ]
 }

@@ -25,7 +25,7 @@ FocusScope {
     property alias index: list.currentIndex
 
     readonly property int textSize: vpx(22)
-    readonly property int itemHeight: 2.25 * textSize
+    readonly property int itemHeight: vpx(56)
 
     signal close
     signal select(int index)
@@ -66,9 +66,9 @@ FocusScope {
         id: shade
 
         anchors.fill: parent
-        color: "#000"
+        color: global.look.shade
 
-        opacity: parent.focus ? 0.3 : 0.0
+        opacity: parent.focus ? global.look.shadeOpacity : 0.0
         Behavior on opacity { PropertyAnimation { duration: 150 } }
 
         MouseArea {
@@ -82,16 +82,16 @@ FocusScope {
     Rectangle {
         id: box
 
-        width: vpx(280)
+        width: vpx(360)
         height: parent.height * 0.84
         anchors.verticalCenter: parent.verticalCenter
 
         anchors.left: parent.right
-        anchors.rightMargin: height * 0.04
+        anchors.rightMargin: vpx(40)
         visible: x < parent.width
 
-        color: "#eee"
-        radius: vpx(8)
+        color: global.look.panel
+        radius: vpx(32)
 
         MouseArea {
             anchors.fill: parent
@@ -99,8 +99,7 @@ FocusScope {
 
         Item {
             anchors.fill: parent
-            anchors.topMargin: parent.radius
-            anchors.bottomMargin: parent.radius
+            anchors.margins: vpx(16)
             clip: true
 
             ListView {
@@ -141,19 +140,29 @@ FocusScope {
 
             width: ListView.view.width
             height: root.itemHeight
-            color: highlighted ? "#dedede" : "#eee"
+            color: "transparent"
+
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: vpx(4)
+                radius: height / 2
+                color: highlighted ? global.look.accent : global.look.surface
+            }
 
             Text {
                 id: label
 
+                anchors.left: parent.left
                 anchors.right: parent.right
-                anchors.rightMargin: vpx(24)
+                anchors.leftMargin: vpx(26)
+                anchors.rightMargin: vpx(26)
+                elide: Text.ElideRight
                 anchors.verticalCenter: parent.verticalCenter
 
                 text: model.name
-                color: "#444"
+                color: highlighted ? global.look.accentText : global.look.text
                 font.pixelSize: root.textSize
-                font.family: globalFonts.sans
+                font.family: global.fonts.menu
             }
 
             MouseArea {

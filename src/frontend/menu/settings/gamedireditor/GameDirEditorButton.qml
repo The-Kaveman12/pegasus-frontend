@@ -41,17 +41,19 @@ Item {
 
     Rectangle {
         color: root.color
-        radius: vpx(5)
+        radius: vpx(24)
+        border.width: root.highlighted ? vpx(4) : 0
+        border.color: global.look.text
         anchors.fill: parent
         opacity: root.highlighted ? 1.0 : 0.7
     }
 
     Text {
         text: root.icon
-        font.family: globalFonts.sans
+        font.family: global.fonts.menu
         font.pixelSize: root.width * 0.45
         font.bold: true
-        color: "#eee"
+        color: "white"
         anchors.centerIn: parent
     }
 

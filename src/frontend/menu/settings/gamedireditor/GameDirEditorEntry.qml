@@ -29,7 +29,8 @@ Rectangle {
 
     width: parent.width
     height: label.height
-    color: highlighted ? "#585858" : "transparent"
+    color: highlighted ? global.look.accent : "transparent"
+    radius: vpx(20)
 
     Keys.onPressed: {
         if (api.keys.isAccept(event) && !event.isAutoRepeat) {
@@ -41,7 +42,10 @@ Rectangle {
 
     Rectangle {
         anchors.fill: parent
-        color: "#d55"
+        radius: root.radius
+        color: global.look.remove
+        border.width: root.highlighted ? vpx(4) : 0
+        border.color: global.look.accent
         visible: parent.selected
     }
 
@@ -51,8 +55,8 @@ Rectangle {
         verticalAlignment: Text.AlignVCenter
         lineHeight: 2
 
-        color: "#eee"
-        font.family: globalFonts.sans
+        color: selected ? "white" : highlighted ? global.look.accentText : global.look.text
+        font.family: global.fonts.menu
         font.pixelSize: vpx(18)
 
         width: parent.width

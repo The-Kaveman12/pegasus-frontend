@@ -24,9 +24,9 @@ Rectangle {
     signal activated
 
     readonly property bool highlighted: mouseArea.containsMouse || focus
-    readonly property color colorOff: "#333"
-    readonly property color colorOn: "#924"
-    readonly property color colorHover: "#c55"
+    readonly property color colorOff: global.look.surface
+    readonly property color colorOn: Qt.darker(global.look.remove, 1.5)
+    readonly property color colorHover: global.look.remove
     property real activationPercent: 0.0
 
     Keys.onPressed: {
@@ -45,11 +45,9 @@ Rectangle {
 
     width: label.width + vpx(36)
     height: label.height
-    radius: vpx(3)
+    radius: height / 2
     color: root.highlighted ? root.colorHover : root.colorOff
-    border.width: root.highlighted ? 0 : vpx(1)
-    border.color: "#666"
-
+    
     Rectangle {
         width: root.activationPercent * parent.width
         height: parent.height
@@ -61,10 +59,10 @@ Rectangle {
     Text {
         id: label
         text: qsTr("Reset") + api.tr
-        color: "#eee"
-        font.family: globalFonts.condensed
-        font.pixelSize: vpx(18)
-        lineHeight: 1.5
+        color: root.highlighted ? "white" : global.look.text
+        font.family: global.fonts.menu
+        font.pixelSize: vpx(20)
+        lineHeight: 1.6
         verticalAlignment: Text.AlignVCenter
         anchors.centerIn: parent
     }

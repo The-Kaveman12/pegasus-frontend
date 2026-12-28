@@ -49,14 +49,14 @@ FocusScope {
     Rectangle {
         id: main
 
-        readonly property int borderSize: vpx(10)
+        readonly property int borderSize: vpx(20)
 
         height: parent.height * 0.8
         width: Math.min(height * 1.5, parent.width)
         anchors.centerIn: parent
 
-        color: "#444"
-        radius: vpx(8)
+        color: global.look.panel
+        radius: vpx(32)
 
         MouseArea {
             anchors.fill: parent
@@ -68,8 +68,8 @@ FocusScope {
             text: qsTr("Some Android apps may not launch games unless you manually allow access "
                      + "to the game's directory, in both Pegasus and the launched app. Pegasus "
                      + "have permission for the following locations:") + api.tr
-            color: "#eee"
-            font.family: globalFonts.sans
+            color: global.look.text
+            font.family: global.fonts.menu
             font.pixelSize: vpx(18)
             lineHeight: 1.15
 
@@ -96,7 +96,8 @@ FocusScope {
             Rectangle {
                 Layout.fillHeight: true
                 Layout.fillWidth: true
-                color: "#333"
+                color: global.look.well
+                radius: vpx(20)
 
                 ListView {
                     id: list
@@ -137,7 +138,7 @@ FocusScope {
                     id: buttonAdd
 
                     icon: "+"
-                    color: "#4c5"
+                    color: global.look.add
                     onPressed: Internal.settings.requestAndroidDir()
                 }
             }

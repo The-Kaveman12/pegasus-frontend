@@ -52,8 +52,8 @@ FocusScope {
         id: shade
 
         anchors.fill: parent
-        color: "#000"
-        opacity: 0.3
+        color: global.look.shade
+        opacity: global.look.shadeOpacity
 
         MouseArea {
             anchors.fill: parent
@@ -66,9 +66,9 @@ FocusScope {
     Rectangle {
         height: parent.height * 0.7
         width: height
-        color: "#444"
+        color: global.look.panel
 
-        radius: vpx(8)
+        radius: vpx(32)
 
         anchors.centerIn: parent
 
@@ -81,8 +81,8 @@ FocusScope {
             id: info
 
             text: qsTr("When looking for games, Pegasus can use the following data sources, if enabled:") + api.tr
-            color: "#eee"
-            font.family: globalFonts.sans
+            color: global.look.text
+            font.family: global.fonts.menu
             font.pixelSize: vpx(18)
             lineHeight: 1.15
 
@@ -99,15 +99,16 @@ FocusScope {
         Rectangle {
             anchors.top: info.bottom
             anchors.bottom: footer.top
-            width: parent.width - vpx(30)
+            width: parent.width - vpx(48)
             anchors.horizontalCenter: parent.horizontalCenter
-            color: "#333"
+            color: global.look.well
+            radius: vpx(20)
 
             Text {
                 text: qsTr("(nothing on this platform)") + api.tr
-                font.family: globalFonts.sans
+                font.family: global.fonts.menu
                 font.pixelSize: vpx(18)
-                color: "#ccc"
+                color: global.look.faintText
 
                 width: parent.width * 0.88
                 anchors.centerIn: parent
@@ -137,7 +138,7 @@ FocusScope {
             id: footer
 
             width: parent.width
-            height: vpx(15)
+            height: vpx(24)
             anchors.bottom: parent.bottom
         }
     }
@@ -155,7 +156,10 @@ FocusScope {
 
             Rectangle {
                 anchors.fill: parent
-                color: "#555"
+                radius: height / 2
+                color: "transparent"
+                border.width: vpx(3)
+                border.color: global.look.accent
                 visible: parent.highlighted
             }
 
@@ -165,8 +169,8 @@ FocusScope {
                 verticalAlignment: Text.AlignVCenter
                 lineHeight: 2.5
 
-                color: "#eee"
-                font.family: globalFonts.sans
+                color: global.look.text
+                font.family: global.fonts.menu
                 font.pixelSize: vpx(18)
 
                 width: parent.width

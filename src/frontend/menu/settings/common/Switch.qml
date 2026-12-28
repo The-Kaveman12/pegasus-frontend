@@ -1,5 +1,5 @@
 // Pegasus Frontend
-// Copyright (C) 2017  Mátyás Mustoha
+// Copyright (C) 2017-2021  Mátyás Mustoha
 //
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU General Public License as published by
@@ -15,7 +15,7 @@
 // along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 
-import QtQuick 2.7
+import QtQuick 2.15
 
 
 Item {
@@ -23,7 +23,7 @@ Item {
 
     property bool checked: false
 
-    width: height * 2
+    width: height * 1.8
 
 
     function toggle() {
@@ -46,56 +46,26 @@ Item {
     }
 
     Rectangle {
-        id: thumb
+        id: track
 
-        width: parent.height
-        height: parent.height
+        anchors.fill: parent
         radius: height * 0.5
-
-        color: "#bbb"
-
-        anchors.left: parent.left
+        color: root.checked ? global.look.accent : global.look.line
+        Behavior on color { ColorAnimation { duration: 175 } }
     }
 
     Rectangle {
-        id: track
+        id: thumb
 
-        width: parent.width - (parent.height - height)
-        height: parent.height * 0.5
+        readonly property real gap: parent.height * 0.12
+
+        width: height
+        height: parent.height - 2 * gap
         radius: height * 0.5
+        color: "white"
 
-        color: "#bbb"
-        opacity: 0.3
-
-        anchors.centerIn: parent
+        anchors.verticalCenter: parent.verticalCenter
+        x: root.checked ? parent.width - width - gap : gap
+        Behavior on x { NumberAnimation { duration: 175; easing.type: Easing.OutQuad } }
     }
-
-
-    states: State {
-        name: "checked"; when: checked
-        PropertyChanges { target: thumb; color: "#3aa" }
-        PropertyChanges { target: track; color: "#3aa" }
-        PropertyChanges { target: track; opacity: 0.5 }
-        AnchorChanges {
-            target: thumb
-            anchors.left: undefined
-            anchors.right: parent.right
-        }
-    }
-
-    transitions: [
-        // NOTE: animation order seems to matter, which is why `reversible`
-        // is not used here (it'd wait until the color is changed, and only
-        // then would start changing the anchor)
-        Transition {
-            from: ""; to: "checked"
-            AnchorAnimation { duration: 175 }
-            ColorAnimation { duration: 175 }
-        },
-        Transition {
-            from: "checked"; to: ""
-            ColorAnimation { duration: 175 }
-            AnchorAnimation { duration: 175 }
-        }
-    ]
 }

@@ -15,11 +15,14 @@
 // along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 
-import QtQuick 2.0
+import "../../../ui"
+import QtQuick 2.15
 
 
 FocusScope {
     id: root
+
+    function activateFromHint() { if (enabled) root.activate(); }
 
     property alias label: label.text
 
@@ -30,7 +33,7 @@ FocusScope {
 
 
     width: parent.width
-    height: fontSize * 2.5
+    height: vpx(68)
     opacity: enabled ? 1.0 : 0.25
 
     Keys.onPressed: {
@@ -41,15 +44,8 @@ FocusScope {
     }
 
 
-    Rectangle {
-        id: underline
-
-        width: parent.width
-        height: vpx(3)
-        anchors.bottom: parent.bottom
-
-        color: "#3aa"
-        visible: parent.focus || mouseArea.containsMouse
+    RowPill {
+        highlighted: root.focus || mouseArea.containsMouse
     }
 
     Text {
@@ -59,9 +55,9 @@ FocusScope {
         anchors.leftMargin: horizontalPadding
         anchors.verticalCenter: parent.verticalCenter
 
-        color: "#eee"
+        color: global.look.text
         font.pixelSize: fontSize
-        font.family: globalFonts.sans
+        font.family: global.fonts.menu
     }
 
     MouseArea {

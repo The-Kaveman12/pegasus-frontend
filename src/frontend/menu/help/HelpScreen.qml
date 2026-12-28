@@ -15,6 +15,7 @@
 // along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 
+import "../../ui"
 import "../common"
 import "qrc:/qmlutils" as PegasusUtils
 import QtQuick 2.6
@@ -30,7 +31,7 @@ MenuScreen {
         }
     }
 
-    readonly property int bodyFontSize: vpx(18)
+    readonly property int bodyFontSize: vpx(20)
 
 
     PegasusUtils.HorizontalSwipeArea {
@@ -57,6 +58,7 @@ MenuScreen {
         Column {
             id: content
             width: vpx(800)
+            bottomPadding: vpx(90)
 
             Column {
                 id: about
@@ -72,9 +74,9 @@ MenuScreen {
                         + api.tr
 
                     text: programInfo + "<br>Copyright \u00a9 2017-2020 Mátyás Mustoha"
-                    color: "#eee"
+                    color: global.look.text
                     font.pixelSize: bodyFontSize
-                    font.family: globalFonts.sans
+                    font.family: global.fonts.menu
                     lineHeight: 1.25
                     padding: bodyFontSize
                 }
@@ -90,9 +92,9 @@ MenuScreen {
                 Text {
                     text: qsTr("You can find the documentation and user guide on the following address:")
                         + api.tr
-                    color: "#eee"
+                    color: global.look.text
                     font.pixelSize: bodyFontSize
-                    font.family: globalFonts.sans
+                    font.family: global.fonts.menu
                     lineHeight: 1.25
                     padding: bodyFontSize
                 }
@@ -111,7 +113,7 @@ MenuScreen {
                 id: licenses
                 width: parent.width
 
-                readonly property color textColor: "#ccc"
+                readonly property color textColor: global.look.faintText
                 readonly property int textSize: bodyFontSize * 0.85
                 readonly property real textLineHeight: 1.2
 
@@ -134,7 +136,7 @@ MenuScreen {
                         color: licenses.textColor
                         lineHeight: licenses.textLineHeight
                         font.pixelSize: licenses.textSize
-                        font.family: globalFonts.sans
+                        font.family: global.fonts.menu
 
                         width: parent.width
                         wrapMode: Text.WordWrap
@@ -148,7 +150,7 @@ MenuScreen {
                         color: licenses.textColor
                         lineHeight: licenses.textLineHeight
                         font.pixelSize: licenses.textSize
-                        font.family: globalFonts.sans
+                        font.family: global.fonts.menu
 
                         width: parent.width
                         wrapMode: Text.WordWrap
@@ -161,7 +163,7 @@ MenuScreen {
                         color: licenses.textColor
                         lineHeight: licenses.textLineHeight
                         font.pixelSize: licenses.textSize
-                        font.family: globalFonts.sans
+                        font.family: global.fonts.menu
 
                         width: parent.width
                         wrapMode: Text.WordWrap
@@ -185,7 +187,7 @@ MenuScreen {
                         text: "Uses the Qt Toolkit. Copyright \u00a9 The Qt Company Ltd. All rights reserved."
                         color: licenses.textColor
                         font.pixelSize: licenses.textSize
-                        font.family: globalFonts.sans
+                        font.family: global.fonts.menu
 
                         anchors.verticalCenter: parent.verticalCenter
                         leftPadding: bodyFontSize * 0.75
@@ -207,7 +209,7 @@ MenuScreen {
                             text: "Aa"
                             color: licenses.textColor
                             font.pixelSize: bodyFontSize * 1.7
-                            font.family: globalFonts.sans
+                            font.family: global.fonts.menu
                             font.bold: true
                             anchors.centerIn: parent
                         }
@@ -216,7 +218,7 @@ MenuScreen {
                         text: "Uses Roboto fonts. Copyright \u00a9 Google Inc. All rights reserved."
                         color: licenses.textColor
                         font.pixelSize: licenses.textSize
-                        font.family: globalFonts.sans
+                        font.family: global.fonts.menu
 
                         anchors.verticalCenter: parent.verticalCenter
                         leftPadding: bodyFontSize * 0.75
@@ -230,7 +232,7 @@ MenuScreen {
                     color: licenses.textColor
                     lineHeight: licenses.textLineHeight
                     font.pixelSize: licenses.textSize
-                    font.family: globalFonts.sans
+                    font.family: global.fonts.menu
 
                     width: parent.width
                     wrapMode: Text.WordWrap
@@ -240,5 +242,11 @@ MenuScreen {
                 }
             }
         }
+    }
+
+    ScreenFooter {
+        z: 2
+        hints: [{ key: "B", label: qsTr("Back") + api.tr }]
+        onTapped: root.close()
     }
 }

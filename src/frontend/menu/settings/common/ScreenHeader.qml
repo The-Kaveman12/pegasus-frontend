@@ -1,5 +1,5 @@
 // Pegasus Frontend
-// Copyright (C) 2017-2018  Mátyás Mustoha
+// Copyright (C) 2017-2021  Mátyás Mustoha
 //
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU General Public License as published by
@@ -15,40 +15,28 @@
 // along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 
-import QtQuick 2.0
+import "../../../ui"
+import QtQuick 2.15
 
 
 Item {
     property alias text: title.text
 
     width: parent.width
-    height: vpx(74)
+    height: vpx(100)
 
+    // the list fades out below the title
     Rectangle {
         anchors.fill: parent
-        color: "#222"
-        opacity: 0.75
+        gradient: Gradient {
+            GradientStop { position: 0.75; color: global.look.bgTop }
+            GradientStop { position: 1; color: Qt.rgba(global.look.bgTop.r, global.look.bgTop.g, global.look.bgTop.b, 0) }
+        }
     }
-
-    Text {
+    TitleBubble {
         id: title
-
-        color: "#eee"
-        font.pixelSize: vpx(36)
-        font.family: globalFonts.sans
-
-        anchors.left: parent.horizontalCenter
-        anchors.leftMargin: parent.width * -0.4
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: vpx(10)
-    }
-
-    Rectangle {
-        width: parent.width * 0.97
-        height: vpx(1)
-        color: "#555"
-
-        anchors.bottom: parent.bottom
         anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top
+        anchors.topMargin: vpx(18)
     }
 }

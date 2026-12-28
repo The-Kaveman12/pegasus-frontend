@@ -82,8 +82,8 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: "#000"
-        opacity: 0.3
+        color: global.look.shade
+        opacity: global.look.shadeOpacity
 
         MouseArea {
             anchors.fill: parent
@@ -97,8 +97,8 @@ Item {
 
         width: promptText.width + radius * 4
         height: promptText.height + radius * 2
-        radius: vpx(10)
-        color: "#444"
+        radius: vpx(28)
+        color: global.look.panel
 
         Text {
             id: promptText
@@ -108,10 +108,10 @@ Item {
                 : QT_TR_NOOP("Press any button now to record\n(timeout in %1 seconds)")
 
             text: qsTr(baseText).arg(root.remainingSeconds) + api.tr
-            color: "#eee"
+            color: global.look.text
 
-            font.family: globalFonts.sans
-            font.pixelSize: vpx(16)
+            font.family: global.fonts.menu
+            font.pixelSize: vpx(21)
             lineHeight: 1.25
 
             verticalAlignment: Text.AlignVCenter

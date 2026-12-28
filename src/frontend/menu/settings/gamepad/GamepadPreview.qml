@@ -58,7 +58,7 @@ Image {
     Rectangle {
         id: selectionCenter
 
-        color: "#3cc"
+        color: global.look.accent
         width: vpx(20)
         height: width
         radius: width * 0.5

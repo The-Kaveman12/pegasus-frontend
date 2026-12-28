@@ -78,22 +78,24 @@ FocusScope {
 
         Rectangle {
             anchors.fill: parent
-            color: "#444"
-            opacity: (root.focus && root.parentFocus) ? 0.75 : 0.25
+            color: global.look.surface
+            radius: vpx(18)
+            border.width: (root.focus && root.parentFocus) ? vpx(3) : 0
+            border.color: global.look.accent
         }
 
         Text {
             id: nameLabel
 
             text: entries[eventId].name
-            color: "#eee"
+            color: global.look.text
             font.pixelSize: root.textSize
-            font.family: globalFonts.sans
+            font.family: global.fonts.menu
             font.bold: (root.focus && root.parentFocus)
 
             height: root.textBoxHeight
             verticalAlignment: Text.AlignVCenter
-            leftPadding: vpx(8)
+            leftPadding: vpx(20)
         }
     }
 
@@ -142,7 +144,7 @@ FocusScope {
                 anchors.right: delBtn.left
                 anchors.rightMargin: keyList.spacing
 
-                color: "#3bb"
+                color: global.look.accent
                 text: modelData.name()
                 onPressed: root.editKey(root.eventId, modelData.keyCode)
 
@@ -155,7 +157,7 @@ FocusScope {
                 height: parent.height
                 width: height * 0.75
 
-                color: "#d88"
+                color: global.look.remove
                 text: "\u2212" // minus
                 onPressed: root.delKey(root.eventId, modelData.keyCode);
             }
@@ -173,7 +175,7 @@ FocusScope {
         anchors.left: parent.horizontalCenter
 
         text: "+"
-        color: "#3e8"
+        color: global.look.add
         onPressed: {
             keyList.flagSetLastOnReload = true;
             root.newKey(root.eventId);

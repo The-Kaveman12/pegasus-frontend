@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Same colors as bgTop and bgBottom in ui/Look.qml -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <gradient android:angle="270" android:startColor="#17263a" android:endColor="#0b1420" />
+</shape>

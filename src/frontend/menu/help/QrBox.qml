@@ -25,9 +25,9 @@ Rectangle {
     property alias image: mImage.source
 
     color: mouse.containsMouse ? border.color : "transparent"
-    border.color: "#007878"
+    border.color: global.look.accent
     border.width: vpx(2)
-    radius: vpx(8)
+    radius: vpx(20)
 
     width: row.width
     height: row.height
@@ -65,7 +65,7 @@ Rectangle {
         Text {
             id: mUrl
 
-            color: "#eee"
+            color: global.look.text
             font.pixelSize: vpx(18)
             font.family: global.fonts.mono
 

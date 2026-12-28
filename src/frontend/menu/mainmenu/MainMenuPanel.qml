@@ -15,6 +15,7 @@
 // along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 
+import "../../ui"
 import "qrc:/qmlutils" as PegasusUtils
 import QtQuick 2.8
 
@@ -22,7 +23,7 @@ import QtQuick 2.8
 FocusScope {
     id: root
 
-    width: vpx(350)
+    width: vpx(400)
     height: parent.height
     visible: x < parent.width && 0 < x + width
     enabled: focus
@@ -49,19 +50,42 @@ FocusScope {
 
     MouseArea {
         anchors.fill: parent
-        acceptedButtons: Qt.RightButton
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: root.close()
     }
 
     Rectangle {
-        color: "#333"
+        id: card
+        color: global.look.panel
+        radius: vpx(36)
         anchors.fill: parent
+        anchors.topMargin: vpx(22)
+        anchors.bottomMargin: vpx(22)
+        anchors.rightMargin: vpx(40)
+
+        MouseArea {
+            anchors.fill: parent
+        }
+    }
+
+    Text {
+        id: title
+        anchors.left: card.left
+        anchors.leftMargin: vpx(34)
+        anchors.top: card.top
+        anchors.topMargin: vpx(26)
+        text: "Pegasus"
+        color: global.look.text
+        font { family: global.fonts.menu; pixelSize: vpx(36); bold: true }
     }
 
     Column {
-        width: parent.width
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: vpx(30)
+        anchors.left: card.left
+        anchors.right: card.right
+        anchors.margins: vpx(20)
+        anchors.top: title.bottom
+        anchors.topMargin: vpx(24)
+        spacing: vpx(10)
 
         PrimaryMenuItem {
             id: mbSettings
@@ -178,5 +202,21 @@ FocusScope {
     PegasusUtils.HorizontalSwipeArea {
         anchors.fill: parent
         onSwipeRight: close()
+    }
+
+    ButtonHints {
+        anchors.horizontalCenter: card.horizontalCenter
+        anchors.bottom: card.bottom
+        anchors.bottomMargin: vpx(20)
+        hints: [
+            { key: "A", label: qsTr("Choose") + api.tr },
+            { key: "B", label: qsTr("Back") + api.tr },
+        ]
+        onTapped: {
+            if (key === "B") root.close();
+            else if (mbSettings.focus) mbSettings.activated();
+            else if (mbHelp.focus) mbHelp.activated();
+            else if (mbQuickExit.focus) mbQuickExit.activated();
+        }
     }
 }

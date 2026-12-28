@@ -42,12 +42,13 @@ Item {
     Rectangle {
         id: bgRect
         anchors.fill: parent
-        opacity: parent.highlighted ? 0.75 : 0.25
+        radius: Math.min(height / 2, vpx(18))
+        opacity: parent.highlighted ? 1 : 0.25
     }
     Text {
         id: label
-        color: "#eee"
-        font.family: globalFonts.sans
+        color: highlighted ? global.look.accentText : global.look.text
+        font.family: global.fonts.menu
         font.pixelSize: root.textSize
         anchors.centerIn: parent
     }

@@ -15,6 +15,7 @@
 // along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 
+import "../../ui"
 import "common"
 import "qrc:/qmlutils" as PegasusUtils
 import QtQuick 2.15
@@ -62,6 +63,20 @@ FocusScope {
         id: header
         text: qsTr("Settings") + api.tr
         z: 2
+    }
+
+
+    ScreenFooter {
+        id: footer
+        z: 2
+        hints: [
+            { key: "A", label: qsTr("Choose") + api.tr },
+            { key: "B", label: qsTr("Back") + api.tr },
+        ]
+        onTapped: {
+            if (key === "B") root.close();
+            else options.currentItem.activateFromHint();
+        }
     }
 
 
@@ -228,10 +243,10 @@ FocusScope {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: header.bottom
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: header.height
+        anchors.bottomMargin: footer.height
 
         displayMarginBeginning: header.height
-        displayMarginEnd: header.height
+        displayMarginEnd: footer.height
 
         focus: true
         highlightRangeMode: ListView.ApplyRange

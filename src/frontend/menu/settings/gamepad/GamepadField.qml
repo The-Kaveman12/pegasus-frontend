@@ -25,10 +25,10 @@ Item {
     property string mapping
     property bool highlighted
 
-    readonly property int textSizePx: vpx(24)
+    readonly property int textSizePx: vpx(22)
     readonly property int imagePadding: height * 0.1
     readonly property int horizontalPadding: vpx(20)
-    readonly property color textColor: "#eee"
+    readonly property color textColor: highlighted || mouseArea.containsMouse ? global.look.accentText : global.look.text
 
     signal selected
 
@@ -67,7 +67,7 @@ Item {
         Text {
             color: root.textColor
             text: root.label
-            font.family: globalFonts.condensed
+            font.family: global.fonts.menu
             font.pixelSize: root.textSizePx
 
             leftPadding: root.imagePadding
@@ -78,7 +78,7 @@ Item {
     Text {
         color: root.textColor
         text: root.mapping
-        font.family: globalFonts.condensed
+        font.family: global.fonts.menu
         font.pixelSize: root.textSizePx
 
         anchors.right: parent.right
@@ -89,7 +89,8 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: "#404040"
+        color: global.look.accent
+        radius: height / 2
         z: -1
         visible: parent.highlighted || mouseArea.containsMouse
     }
