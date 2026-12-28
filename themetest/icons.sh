@@ -15,28 +15,23 @@ M=$(adb shell ls $D); T=0
 shot(){ T=$((T+1)); adb shell screencap -p /data/local/tmp/s.png; adb pull /data/local/tmp/s.png s$T.png >/dev/null; echo "RES shot $T $1"; }
 ENT=KEYCODE_ENTER; PGD=KEYCODE_PAGE_DOWN; R=KEYCODE_DPAD_RIGHT
 
-B=KEYCODE_ESCAPE; DN=KEYCODE_DPAD_DOWN; X=KEYCODE_I; Y=KEYCODE_F
-log(){ adb shell cat $C/lastrun.log | grep -aE "TT |theme.qml" | grep -avE "/art/|font.ttf|restoreMode|TT typed .*[a-z]$" | cut -c1-230 | sed "s/^/RES $1 /"; }
-del(){ for n in $(seq 1 $1); do k KEYCODE_DEL; done; }
-k $R; sleep 1; k $PGD; sleep 4; shot "edit panel"; k $X; sleep 2; shot "rename keyboard"
-del 12; sleep 1; k $ENT; k $R; k $ENT; k $DN; k $ENT; sleep 1; shot "typed with dpad: Qws"
-del 5; adb shell input text "Zebra%sCam"; sleep 1; k $PGD; sleep 3; shot "renamed, sorted under Z"
-k $PGD; sleep 4; k $Y; sleep 4; shot "key art list"
-k $DN; sleep 2; k $DN; sleep 2; k $DN; sleep 2; shot "game 8 or 9 highlighted with preview"
-k $ENT; sleep 4; shot "back on grid"; k $ENT; sleep 2; shot "launch with new source"; sleep 6; adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 4
-k $PGD; sleep 4; shot "icons follow the source"; k $Y; sleep 3; shot "source remembered"
-k $X; sleep 2; del 25; adb shell input text "Halo"; sleep 1; shot "search keyboard"; k $PGD; sleep 4; shot "searched Halo"
-k $B; sleep 1; k $B; sleep 1; log A
-adb shell am force-stop $PKG; sleep 1; adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 12; shot "after restart"
-# go to the renamed app (last one): page 2, then right to the end
-k KEYCODE_E; sleep 1; for n in $(seq 1 6); do k $R; done; sleep 1; shot "last app"
-k $PGD; sleep 4; k $Y; sleep 3; k KEYCODE_DPAD_UP; sleep 1; k $ENT; sleep 3
-k $PGD; sleep 4; k $X; sleep 2; k $B; sleep 2; shot "B goes back to icons"; k $B; sleep 1
-k $PGD; sleep 4; adb shell input tap 960 953; sleep 2; shot "touch: tapped Rename"
-adb shell input tap 420 420; adb shell input tap 1200 850; sleep 1; shot "touch: tapped a key and space"
-k KEYCODE_Q >/dev/null; del 30; k $PGD; sleep 3; shot "empty name restores original"
-log B
-adb logcat -d | grep -aE "E AndroidRuntime|FATAL" | head -8 | cut -c1-200 | sed 's/^/RES log /'
+
+adb shell settings put system accelerometer_rotation 0
+T=0
+start(){ # name
+  adb shell am force-stop $PKG; k KEYCODE_HOME; sleep 4; adb logcat -c; rm -f v.mp4
+  adb shell screenrecord --time-limit 12 --bit-rate 12000000 /sdcard/v.mp4 & RP=$!
+  sleep 2; adb shell log -t TTMARK "start $1"; adb shell am start -n $PKG/.MainActivity >/dev/null; wait $RP; adb pull /sdcard/v.mp4 v.mp4 >/dev/null
+  echo "RES == $1"; adb logcat -d -v time | grep -aE "TTMARK|START u0|Displayed|otation|StartingSurface|requestedOrientation|Letterbox" | grep -aE "TTMARK|pegasus|otation" | cut -c1-190 | head -25 | sed 's/^/RES /'
+  rm -f fr_*.png; ffmpeg -hide_banner -y -i v.mp4 -vf "scale=400:400:force_original_aspect_ratio=decrease:flags=area,pad=400:400:-1:-1:magenta,select='gt(scene,0.004)+eq(n,0)',showinfo" -vsync vfr fr_%03d.png 2>&1 | grep -aoE "pts_time:[0-9.]+" | cut -d: -f2 > times.txt
+  echo "RES frames $(ls fr_*.png | wc -l) times $(tr '\n' ' ' < times.txt | cut -c1-700)"
+  T=$((T+1)); montage $(ls fr_*.png | head -48) -tile 8x -geometry 220x220+3+3 -background gray m.png; convert m.png -quality 60 m.jpg
+  echo "BEGIN i$T"; base64 -w 2000 m.jpg; echo END
+}
+start "auto-rotate off, home portrait"
+adb shell settings put system accelerometer_rotation 1; sleep 1; adb emu sensor set acceleration 9.8:0:0; sleep 2
+start "auto-rotate on, held landscape"
+adb emu sensor set acceleration -9.8:0:0; sleep 2
+start "auto-rotate on, held the other way"
 kill $MOCK
-for n in $(seq 1 $T); do convert s$n.png -resize 640x640 -quality 60 s$n.jpg; echo "BEGIN i$n"; base64 -w 2000 s$n.jpg; echo END; done
 true
