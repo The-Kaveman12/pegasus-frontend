@@ -15,23 +15,22 @@ M=$(adb shell ls $D); T=0
 shot(){ T=$((T+1)); adb shell screencap -p /data/local/tmp/s.png; adb pull /data/local/tmp/s.png s$T.png >/dev/null; echo "RES shot $T $1"; }
 ENT=KEYCODE_ENTER; PGD=KEYCODE_PAGE_DOWN; R=KEYCODE_DPAD_RIGHT
 
-
-
-stat(){ # name, moves expected
-  sleep 2; N=$(adb shell cat $C/lastrun.log | grep -ac "TT $V move"); F=$(adb logcat -d | grep -aE "AudioTrack.*stop\(" | grep -aoE "with [0-9]+ frames" | awk '{s+=$2} END {print s/9600}')
-  echo "RES $V $1: moves $((N-N0)), sounds played $F, slowest $(adb shell cat $C/lastrun.log | grep -a "TT $V move" | tail -n +$((N0+1)) | awk '{print $NF}' | sort -n | tail -1) ms"
-  adb shell cat $C/lastrun.log | grep -a "TT $V move" | tail -n +$((N0+1)) | awk '{t=$(NF-2); if(p) printf "%d ",t-p; p=t} END {print ""}' | sed 's/^/RES      gaps ms: /'
-  N0=$N; adb logcat -c; }
-S=0
-for V in old new old new; do
-  S=$((S+1)); adb shell am force-stop $PKG; touch -d "2026-01-0$S" themetest/theme-$V.qml; adb push themetest/theme-$V.qml $D/theme.qml >/dev/null
-  adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 14; adb logcat -c; N0=0
-  adb shell 'for i in 1 2 3 4 5; do input keyevent 22; sleep 0.8; input keyevent 21; sleep 0.8; done'; stat "slow"
-  adb shell 'for i in 1 2 3 4 5 6 7 8 9 10; do input keyevent 22; sleep 0.07; input keyevent 21; sleep 0.07; done'; stat "steady"
-  adb shell 'for i in 1 2 3 4 5 6 7 8 9 10; do input keyevent 22; input keyevent 21; done'; stat "brisk"
-  adb shell 'input keyevent 22 21 22 21 22 21 22 21 22 21 22 21 22 21 22 21 22 21 22 21'; stat "very fast"
-  adb shell cat $C/lastrun.log | grep -aE "theme.qml" | grep -avE "/art/|font.ttf|restoreMode" | cut -c1-170 | sort | uniq -c | head -5 | sed 's/^/RES warn /'
-done
-adb shell cat $C/lastrun.log | grep -aE "TT new move" | tail -45 | cut -c1-60 | uniq -c | head -3 | sed 's/^/RES /'
+B=KEYCODE_ESCAPE; DN=KEYCODE_DPAD_DOWN; X=KEYCODE_I; Y=KEYCODE_F
+log(){ adb shell cat $C/lastrun.log | grep -aE "TT |theme.qml" | grep -avE "/art/|font.ttf|restoreMode|TT typed .*[a-z]$" | cut -c1-230 | sed "s/^/RES $1 /"; }
+LT=KEYCODE_PAGE_UP
+shot "first start, dark"; k $R; k $R; k KEYCODE_DPAD_DOWN; sleep 2; shot "dark, moved"
+k $PGD; sleep 4; shot "dark icons"; k $X; sleep 2; shot "dark keyboard"; k $B; sleep 1; k $Y; sleep 4; k $DN; sleep 3; shot "dark key art list"; k $B; sleep 1; k $B; sleep 2
+k $Y; sleep 2; shot "dark hidden page, empty"; k $Y; sleep 2
+k $LT; sleep 2; shot "LT: light"; k $PGD; sleep 4; shot "light icons"; k $X; sleep 2; shot "light keyboard"; k $B; sleep 1; k $Y; sleep 4; shot "light key art"; k $B; sleep 1; k $B; sleep 2
+adb shell am force-stop $PKG; sleep 1; adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 12; shot "restart: stays light"
+SZ=$(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1); H=${SZ%x*}; W=${SZ#*x}; echo "RES size $W x $H"
+# switch pill sits left of the clock pill, bottom right
+adb shell input tap $((W - H*9/100 - H*34/100)) $((H*935/1000)); sleep 2; shot "tapped switch: dark"
+k 104; sleep 2; shot "L2 key: light"; k 104; sleep 2; shot "L2 key: dark"
+adb shell am force-stop $PKG; sleep 1; adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 12; shot "restart: stays dark"
+k KEYCODE_E; sleep 2; shot "page 2, dark"; k KEYCODE_Q; sleep 2; k $ENT; sleep 0.4; shot "launching"
+log A
+adb logcat -d | grep -aE "E AndroidRuntime|FATAL" | head -8 | cut -c1-200 | sed 's/^/RES log /'
 kill $MOCK
+for n in $(seq 1 $T); do convert s$n.png -resize 1000x1000 -quality 70 s$n.jpg; echo "BEGIN i$n"; base64 -w 2000 s$n.jpg; echo END; done
 true
