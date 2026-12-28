@@ -19,7 +19,7 @@ import "../../ui"
 import "common"
 import "keyeditor"
 import "qrc:/qmlutils" as PegasusUtils
-import QtQuick 2.6
+import QtQuick 2.15
 import QtQuick.Window 2.2
 
 

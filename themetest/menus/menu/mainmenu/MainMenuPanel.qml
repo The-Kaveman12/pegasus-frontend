@@ -17,7 +17,7 @@
 
 import "../../ui"
 import "qrc:/qmlutils" as PegasusUtils
-import QtQuick 2.8
+import QtQuick 2.15
 
 
 FocusScope {
