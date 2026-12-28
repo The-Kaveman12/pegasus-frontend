@@ -40,6 +40,31 @@ final class RazerReply {
         }
     }
 
+    // Without the zeros at the end, and without the raw data if all is well
+    static String describeShort(byte[] data, int length) {
+        final String full = describe(data, length);
+        final int raw = full.indexOf(", checksum ok, raw ");
+        if (raw < 0)
+            return full;
+        int end = Math.min(data[5] & 0xff, 80);
+        final int count = end;
+        while (end > 0 && data[7 + end] == 0)
+            end--;
+        final StringBuilder out = new StringBuilder(String.format(Locale.ROOT, "%02x/%02x %s, id %02x, %d value(s):",
+            data[6] & 0xff, data[7] & 0xff, statusName(data[0] & 0xff), data[1] & 0xff, count));
+        for (int i = 0; i < end; i++)
+            out.append(String.format(Locale.ROOT, " %02x", data[8 + i] & 0xff));
+        if (end < count)
+            out.append(" +").append(count - end).append(" zeros");
+        // some devices put more into the message than they announce
+        for (int i = 8 + count; i < 88; i++) {
+            if (data[i] != 0)
+                return out + ", raw " + HidDescriptor.hex(data, length);
+        }
+        final int left = (data[2] & 0xff) << 8 | data[3] & 0xff;
+        return left > 0 ? out + ", " + left + " more to come" : out.toString();
+    }
+
     static String describe(byte[] data, int length) {
         boolean empty = true;
         for (int i = 0; i < length; i++)
