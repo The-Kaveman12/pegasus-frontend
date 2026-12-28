@@ -1,5 +1,6 @@
-import QtQuick 2.8
+import QtQuick 2.15
 import QtGraphicalEffects 1.0
+import QtMultimedia 5.8
 import "sgdb-key.js" as Sgdb
 
 FocusScope {
@@ -13,12 +14,43 @@ FocusScope {
     property color bgBottom: "#dce6ee"
     property color textColor: "#4a525c"
     property real circleZoom: 1.29  // how far round icons are enlarged to fill a tile
+    property real musicVolume: 0   // menu music, 0 (off) to 1
+    property real moveVolume: 0.6    // cursor sound, 0 (off) to 1
+    property real selectVolume: 0.8  // start sound, 0 (off) to 1
+    property bool showStatus: false  // set to true to troubleshoot missing art
     // ------------------------------------------------------
 
     // Put a rounded font named font.ttf next to this file to use it
     FontLoader { id: customFont; source: "font.ttf" }
     property string fontName: customFont.status === FontLoader.Ready ? customFont.name : "sans-serif"
     property bool launching: false
+
+    // Sounds: replace the files in the sounds folder to change them
+    SoundEffect { id: moveSound; source: "sounds/move.wav"; volume: root.moveVolume }
+    SoundEffect { id: selectSound; source: "sounds/select.wav"; volume: root.selectVolume }
+    // Menu music: fades out when a game starts, and is stopped in the background
+    SoundEffect {
+        id: music
+        source: root.musicVolume > 0 ? "sounds/music.wav" : ""
+        loops: SoundEffect.Infinite
+        volume: root.musicVolume * root.musicFade
+        onStatusChanged: root.syncMusic()
+    }
+    property bool inBackground: appState === Qt.ApplicationSuspended || appState === Qt.ApplicationHidden
+    property real musicFade: launching ? 0 : 1
+    Behavior on musicFade { NumberAnimation { duration: 700 } }
+    onMusicFadeChanged: syncMusic()
+    onInBackgroundChanged: syncMusic()
+    function syncMusic() {
+        var want = music.status === SoundEffect.Ready && musicFade > 0 && !inBackground;
+        if (want && !music.playing) music.play();
+        else if (!want && music.playing) music.stop();
+    }
+    function goTo(pos) {
+        if (launching || picker.open || pos === current || pos < 0 || pos >= shown.length) return;
+        current = pos;
+        var t0 = Date.now(); moveSound.play(); console.log("TT move", current, "took", Date.now() - t0);
+    }
     property bool showArt: false
 
     // ---- SteamGridDB art -----------------------------------
@@ -26,35 +58,75 @@ FocusScope {
     property string logoUrl: ""
     property string artState: "starting"
     property bool artReady: false
+    property bool artBusy: false      // a lookup is still running
+    property var storeArt: []         // Google Play pictures, the last resort
     function plain(t) { return t.toLowerCase().replace(/[^a-z0-9]/g, ""); }
-    function sgdb(path, done) {
+    function get(url, headers, done, failed) {
         var xhr = new XMLHttpRequest();
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== XMLHttpRequest.DONE) return;
-            if (xhr.status !== 200) {
-                root.artState = xhr.status === 0 ? "cannot connect"
-                    : xhr.status === 401 ? "API key rejected (401)" : "server error " + xhr.status;
-                return;
-            }
-            var reply = JSON.parse(xhr.responseText);
-            if (reply.success && reply.data) done(reply.data);
+            if (xhr.status === 200) { done(xhr.responseText); return; }
+            failed(xhr.status === 0 ? "cannot connect"
+                : xhr.status === 401 ? "API key rejected (401)" : "server error " + xhr.status);
         };
-        xhr.open("GET", "http://10.0.2.2:8000/" + path);
-        xhr.setRequestHeader("Authorization", "Bearer " + Sgdb.key);
+        xhr.open("GET", url);
+        for (var h in headers) xhr.setRequestHeader(h, headers[h]);
         xhr.send();
+    }
+    function sgdb(path, done, failed) {
+        get("http://10.0.2.2:8000/" + path, { "Authorization": "Bearer " + Sgdb.key },
+            function(text) { done(JSON.parse(text).data || []); }, failed);
+    }
+    property string lookingFor: ""
+    property int lookup: 0
+    // Prefers the 1920 wide size, which downloads quicker
+    function bestHero(list) {
+        for (var k = 0; k < list.length; k++) if (list[k].width === 1920) return list[k];
+        return list[0] || null;
     }
     function findHero() {
         var g = gameAt(current);
-        if (!g) return;
+        if (!g || lookingFor === g.title) return;
         var title = g.title;
-        var saved = api.memory.get("art2:" + title);
+        var saved = api.memory.get("art3:" + title) || api.memory.get("art2:" + title);
         if (saved) {
-            logoUrl = saved.logo; heroUrl = saved.hero;
+            logoUrl = saved.logo || "";
+            storeArt = saved.store || [];
+            heroUrl = saved.hero || "";
             artState = "saved art for " + title;
             return;
         }
-        if (!Sgdb.key) { artState = "no API key in sgdb-key.js"; return; }
+        lookingFor = title;
+        artBusy = true;
+        var mine = ++lookup, source = sources[title];
+        function sourceKey(x) { return x ? x.id + "|" + (x.hero || "") : ""; }
+        var found = { hero: "", logo: "", store: [] };
+        function active() { return mine === root.lookup && root.lookingFor === title; }
+        function finish(text, keep) {
+            if (keep && sourceKey(sources[title]) === sourceKey(source)) api.memory.set("art3:" + title, found);
+            if (!active()) return;
+            artState = text;
+            lookingFor = "";
+            artBusy = false;
+        }
+        function tryStore(why, keep) {
+            var file = g.files ? g.files.get(0) : null;
+            var id = file ? String(file.path || file.uri).replace(/^android:/, "") : "";
+            if (!/^[\w.]+$/.test(id)) { finish(why, keep); return; }
+            get("https://play.google.com/store/apps/details?id=" + id, {}, function(html) {
+                var rx = /https:\/\/play-lh\.googleusercontent\.com\/[\w\-]+=w(\d+)-h(\d+)/g, m;
+                while ((m = rx.exec(html)) && found.store.length < 2) {
+                    var url = m[0].replace(/=w\d+-h\d+$/, "=w1920-h1080");
+                    if (m[1] > 400 && found.store.indexOf(url) < 0) found.store.push(url);
+                }
+                if (active()) storeArt = found.store;
+                finish(why + ", Play Store pictures: " + found.store.length, keep);
+            }, function() { finish(why, false); });
+        }
+        if (!Sgdb.key) { tryStore("no API key in sgdb-key.js", false); return; }
         artState = "searching " + title;
+        function failed(why) { tryStore(why, false); }
+        if (source) { useGame(source); return; }
         sgdb("search/autocomplete/" + encodeURIComponent(title), function(games) {
             var want = plain(title), match = null;
             // exact name first, then a longer edition name; never a random result
@@ -62,34 +134,122 @@ FocusScope {
                 if (plain(games[i].name) === want) match = games[i];
             for (var j = 0; j < games.length && !match; j++)
                 if (want.length > 3 && plain(games[j].name).indexOf(want) === 0) match = games[j];
-            if (!match) { artState = "no match for " + title; return; }
+            if (match) useGame(match);
+            else tryStore("no match for " + title, true);
+        }, failed);
+        function useGame(match) {
             var query = "?nsfw=false&humor=false&epilepsy=false&types=static";
-            function show(hero, logo) {
-                var now = gameAt(current);
-                if (now && now.title === title) { logoUrl = logo; heroUrl = hero; }
+            var waiting = 2, ok = true;
+            function part() {
+                if (--waiting > 0) return;
+                if (found.hero) finish((found.logo ? "hero and logo for " : "hero, no logo, for ") + title, ok);
+                else tryStore("no hero for " + title, ok);
             }
-            function withLogo(hero) {
-                sgdb("logos/game/" + match.id + query, function(logos) {
-                    var logo = logos.length ? logos[0].url : "";
-                    api.memory.set("art2:" + title, { hero: hero, logo: logo });
-                    artState = (logo ? "hero and logo for " : "hero, no logo, for ") + title;
-                    show(hero, logo);
-                });
-            }
-            // the 1920 wide size downloads much faster; fall back to any size
-            sgdb("heroes/game/" + match.id + query + "&dimensions=1920x620", function(small) {
-                if (small.length) { withLogo(small[0].url); return; }
-                sgdb("heroes/game/" + match.id + query, function(any) {
-                    if (any.length) withLogo(any[0].url);
-                    else root.artState = "no hero for " + title;
-                });
-            });
-        });
+            function partFailed() { ok = false; part(); }
+            // the picture and the logo load side by side
+            if (match.hero) {          // the player picked this exact picture
+                found.hero = match.hero;
+                heroUrl = match.hero;
+                part();
+            } else sgdb("heroes/game/" + match.id + query, function(list) {
+                var best = bestHero(list);
+                if (best) found.hero = best.url;
+                if (active()) heroUrl = found.hero;
+                part();
+            }, partFailed);
+            sgdb("logos/game/" + match.id + query, function(list) {
+                if (list.length) found.logo = list[0].url;
+                if (active()) logoUrl = found.logo;
+                part();
+            }, partFailed);
+        }
     }
     Timer { id: heroDelay; interval: 400; onTriggered: root.findHero() }
-    onCurrentChanged: { heroUrl = ""; logoUrl = ""; heroDelay.restart(); }
+    onCurrentChanged: forgetArt()
     onShownChanged: heroDelay.restart()
     property real selectedZoom: 1.0
+    // Names and SteamGridDB games chosen by the player, by original title
+    property var names: ({})
+    property var sources: ({})
+    function nameOf(g) { return g ? (names[g.title] || g.title) : ""; }
+    function changed(map, title, value) {
+        var all = {};
+        for (var t in map) if (t !== title) all[t] = map[t];
+        if (value) all[title] = value;
+        return all;
+    }
+    function setName(title, name) {
+        name = name.trim();
+        var at = shown[current];
+        names = changed(names, title, name === title ? "" : name);
+        api.memory.set("names", names);
+        rebuild();                                  // keeps the grid in alphabetical order
+        current = Math.max(0, shown.indexOf(at));
+    }
+    function setSource(title, source) {
+        sources = changed(sources, title, source);
+        api.memory.set("sources", sources);
+        ["art3:", "art2:"].forEach(function(k) { if (api.memory.has(k + title)) api.memory.unset(k + title); });
+        var g = gameAt(current);
+        if (g && g.title === title) forgetArt();
+    }
+    function forgetArt() {
+        heroUrl = ""; logoUrl = ""; storeArt = []; lookingFor = ""; artBusy = false;
+        heroDelay.restart();
+    }
+
+    // Pictures chosen by the player, by game title
+    property var icons: ({})
+    function stockIcon(g) {
+        return g ? String(g.assets.tile || g.assets.boxFront || g.assets.poster || g.assets.logo
+            || g.assets.steam || g.assets.banner || "") : "";
+    }
+    function setIcon(title, url) {
+        icons = changed(icons, title, url);
+        api.memory.set("icons", icons);
+    }
+    // A picture from the phone is copied to a file by the app, and picked up here
+    function askPhone(title) {
+        var file = String(Qt.resolvedUrl("icons/" + Qt.md5(title) + "-" + Date.now() + ".png"));
+        api.memory.set("pendingIcon", { title: title, file: file });
+        var path = decodeURIComponent(file.replace(/^file:\/\//, ""));
+        return Qt.openUrlExternally("pegasus-pick-icon://pick?dest=" + encodeURIComponent(path));
+    }
+    function checkPhone() {
+        var p = api.memory.get("pendingIcon");
+        if (p && p.file) { probe.title = p.title; probe.source = p.file; }
+    }
+    Image {
+        id: probe
+        property string title
+        visible: false
+        asynchronous: true
+        onStatusChanged: {
+            if (status !== Image.Ready && status !== Image.Error) return;
+            if (status === Image.Ready) {
+                root.setIcon(title, String(source));
+                picker.close();
+            }
+            api.memory.set("pendingIcon", {});
+            source = "";
+        }
+    }
+
+    property var zooms: ({})
+    property var newZooms: ({})
+    function rememberZoom(title, round) { newZooms[title] = round; zoomSave.restart(); }
+    Timer {
+        id: zoomSave
+        interval: 60
+        onTriggered: {
+            var all = {};
+            for (var a in root.zooms) all[a] = root.zooms[a];
+            for (var b in root.newZooms) all[b] = root.newZooms[b];
+            root.newZooms = {};
+            root.zooms = all;
+            api.memory.set("roundIcons", all);
+        }
+    }
     property real edge: unit * 9      // keeps corners and camera hole clear
 
     property int perPage: columns * rows
@@ -110,27 +270,34 @@ FocusScope {
             var isHidden = hidden.indexOf(api.allGames.get(i).title) !== -1;
             if (isHidden === showHidden) list.push(i);
         }
+        if (Object.keys(names).length) {
+            var label = {};
+            list.forEach(function(n) { label[n] = nameOf(api.allGames.get(n)).toLowerCase(); });
+            list.sort(function(a, b) { return label[a].localeCompare(label[b]) || a - b; });
+        }
         shown = list;
         current = Math.max(0, Math.min(current, list.length - 1));
     }
     function move(step) {
-        var next = current + step;
-        if (next >= 0 && next < shown.length) current = next;
+        goTo(current + step);
     }
     function turnPage(dir) {
         var p = page + dir;
         if (p >= 0 && p < pages)
-            current = Math.min(current + dir * perPage, shown.length - 1);
+            goTo(Math.min(current + dir * perPage, shown.length - 1));
     }
     function start() {
-        if (launching || !gameAt(current)) return;
+        if (launching || picker.open || !gameAt(current)) return;
         api.memory.set("current", current);
         launching = true;
+        if (selectVolume > 0) selectSound.play();
+        poke(current);
         heroDelay.stop();
         if (!heroUrl) findHero();
         artDelay.start();
         giveUp.start();
     }
+    signal poke(int pos)       // makes a tile react to being pressed
     function present() {
         if (!launching || showArt) return;
         giveUp.stop();
@@ -151,8 +318,30 @@ FocusScope {
     }
     Timer {
         id: recover
-        interval: 1200
-        onTriggered: { root.launching = false; root.showArt = false; }
+        interval: 5000
+        onTriggered: root.reset()
+    }
+    // The game covers the menu. Coming back from it returns to the grid
+    function reset() {
+        recover.stop();
+        launching = false;
+        showArt = false;
+    }
+    property bool wasAway: false
+    property bool snap: false
+    property int appState: Qt.application.state
+    onAppStateChanged: {
+        if (appState === Qt.ApplicationActive) {
+            if (wasAway && launching && recover.running) reset();
+            if (wasAway) checkPhone();
+            wasAway = snap = false;
+            return;
+        }
+        wasAway = true;
+        if (appState === Qt.ApplicationSuspended && recover.running) {
+            snap = true;     // already hidden, so go straight back to the grid
+            reset();
+        }
     }
     function toggleHidden() {
         var g = gameAt(current);
@@ -165,12 +354,12 @@ FocusScope {
         rebuild();
     }
 
-    onLaunchingChanged: console.log("TT launching", launching)
-    onShowArtChanged: console.log("TT showArt", showArt)
-    onArtStateChanged: console.log("TT art", artState)
-    Component.onDestruction: console.log("TT theme destroyed")
     Component.onCompleted: {
-        console.log("TT theme ready, apps", api.allGames.count);
+        zooms = api.memory.get("roundIcons") || {};
+        icons = api.memory.get("icons") || {};
+        names = api.memory.get("names") || {};
+        sources = api.memory.get("sources") || {};
+        checkPhone();
         hidden = api.memory.get("hidden") || [];
         current = api.memory.get("current") || 0;
         rebuild();
@@ -186,6 +375,7 @@ FocusScope {
         if (api.keys.isAccept(event)) { event.accepted = true; start(); }
         else if (api.keys.isNextPage(event)) { event.accepted = true; turnPage(1); }
         else if (api.keys.isPrevPage(event)) { event.accepted = true; turnPage(-1); }
+        else if (api.keys.isPageDown(event)) { event.accepted = true; picker.show(); }
         else if (api.keys.isDetails(event)) { event.accepted = true; toggleHidden(); }
         else if (api.keys.isFilters(event)) {
             event.accepted = true;
@@ -202,16 +392,10 @@ FocusScope {
             GradientStop { position: 1.0; color: root.bgBottom }
         }
     }
-    // Fine horizontal stripes, drawn once
-    Canvas {
-        anchors.fill: parent
-        onPaint: {
-            var ctx = getContext("2d");
-            ctx.clearRect(0, 0, width, height);
-            ctx.fillStyle = "rgba(90,120,150,0.045)";
-            var step = Math.max(4, Math.round(height / 140));
-            for (var y = 0; y < height; y += step) ctx.fillRect(0, y, width, step / 2);
-        }
+    // Fine horizontal stripes
+    Repeater {
+        model: 70
+        Rectangle { width: root.width; height: root.height / 140; y: index * height * 2; color: "#0b5a7896" }
     }
     // Soft bubbles drifting upward
     Repeater {
@@ -262,7 +446,7 @@ FocusScope {
             font { family: root.fontName; pixelSize: unit * 4.8; bold: true }
             text: {
                 var g = root.gameAt(root.current);
-                return g ? g.title : (root.showHidden ? "No hidden apps" : "No apps found");
+                return g ? root.nameOf(g) : (root.showHidden ? "No hidden apps" : "No apps found");
             }
             onTextChanged: bubblePop.restart()
         }
@@ -293,6 +477,7 @@ FocusScope {
                     property int number: index
                     width: root.width
                     height: grid.height
+                    visible: Math.abs(number - root.page) <= 1   // skip drawing far pages
 
                     Grid {
                         anchors.centerIn: parent
@@ -308,10 +493,14 @@ FocusScope {
                                 property int pos: sheet.number * root.perPage + index
                                 property var game: root.shown.length >= 0 ? root.gameAt(pos) : null
                                 property bool selected: game !== null && pos === root.current
-                                property string art: game ? String(game.assets.tile || game.assets.boxFront
-                                    || game.assets.poster || game.assets.logo || game.assets.steam
-                                    || game.assets.banner || "") : ""
-                                property real zoom: 1.0
+                                property string stock: root.stockIcon(game)
+                                property string chosen: game ? (root.icons[game.title] || "") : ""
+                                property bool broken: false     // could not load, e.g. offline
+                                onChosenChanged: broken = false
+                                property bool custom: chosen !== "" && !broken
+                                property string art: custom ? chosen : stock
+                                property var known: game ? root.zooms[game.title] : undefined
+                                property real zoom: !custom && known ? root.circleZoom : 1
                                 property real entrance: 0
 
                                 z: selected ? 1 : 0
@@ -321,28 +510,28 @@ FocusScope {
                                 }
                                 // Gentle bob while selected
                                 property real bob: 0
-                                transform: Translate { y: slot.selected ? slot.bob : 0 }
+                                property real pop: 1
+                                transform: [
+                                    Scale {
+                                        origin.x: slot.width / 2; origin.y: slot.height / 2
+                                        xScale: slot.pop; yScale: slot.pop
+                                    },
+                                    Translate { y: slot.selected && !root.launching ? slot.bob : 0 }
+                                ]
+                                Connections {
+                                    target: root
+                                    function onPoke(pos) { if (pos === slot.pos) popAnim.restart(); }
+                                }
+                                SequentialAnimation {
+                                    id: popAnim
+                                    NumberAnimation { target: slot; property: "pop"; to: 0.82; duration: 80; easing.type: Easing.OutQuad }
+                                    NumberAnimation { target: slot; property: "pop"; to: 1; duration: 380; easing.type: Easing.OutBack; easing.overshoot: 3 }
+                                }
                                 SequentialAnimation on bob {
                                     running: slot.selected
                                     loops: Animation.Infinite
                                     NumberAnimation { to: -root.unit * 0.7; duration: 750; easing.type: Easing.InOutSine }
                                     NumberAnimation { to: 0; duration: 750; easing.type: Easing.InOutSine }
-                                }
-                                // Blue glow when launching
-                                RectangularGlow {
-                                    id: halo
-                                    anchors.fill: parent
-                                    visible: slot.selected && root.launching
-                                    color: root.accent
-                                    cornerRadius: parent.width * 0.18 + glowRadius
-                                    glowRadius: root.unit
-                                    spread: 0.25
-                                    SequentialAnimation on glowRadius {
-                                        running: halo.visible
-                                        loops: Animation.Infinite
-                                        NumberAnimation { from: root.unit; to: root.unit * 4.5; duration: 350; easing.type: Easing.OutQuad }
-                                        NumberAnimation { to: root.unit * 2; duration: 350; easing.type: Easing.InOutQuad }
-                                    }
                                 }
                                 // Soft drop shadow
                                 Rectangle {
@@ -352,7 +541,8 @@ FocusScope {
                                     radius: width * 0.18
                                     color: "#1c23405a"
                                 }
-                                opacity: entrance
+                                opacity: entrance * (root.launching && !selected ? 0.45 : 1)
+                                Behavior on opacity { enabled: slot.entrance === 1; NumberAnimation { duration: 200 } }
                                 scale: (0.7 + 0.3 * entrance)
                                     * (tap.pressed ? 0.92 : selected ? 1.08 : 1.0)
                                 Behavior on scale { NumberAnimation { duration: 240; easing.type: Easing.OutBack } }
@@ -378,6 +568,44 @@ FocusScope {
                                         NumberAnimation { from: 0.45; to: 1; duration: 700; easing.type: Easing.InOutSine }
                                     }
                                 }
+                                // Launch glow, with rings spreading out from the tile
+                                RectangularGlow {
+                                    id: halo
+                                    anchors.fill: parent
+                                    visible: slot.selected && root.launching
+                                    color: root.accent
+                                    cornerRadius: parent.width * 0.18 + glowRadius
+                                    spread: 0.35
+                                    SequentialAnimation on glowRadius {
+                                        running: halo.visible
+                                        loops: Animation.Infinite
+                                        NumberAnimation { from: root.unit * 3; to: root.unit * 8; duration: 380; easing.type: Easing.OutQuad }
+                                        NumberAnimation { to: root.unit * 4; duration: 380; easing.type: Easing.InOutQuad }
+                                    }
+                                }
+                                Repeater {
+                                    model: slot.selected && root.launching ? 2 : 0
+                                    Rectangle {
+                                        id: ring
+                                        property real grow: 0
+                                        anchors.centerIn: parent
+                                        width: slot.width + root.unit * (2 + 16 * grow)
+                                        height: width
+                                        radius: width * 0.2
+                                        color: "transparent"
+                                        border.color: root.accent
+                                        border.width: root.unit * 1.1
+                                        opacity: 1 - grow
+                                        SequentialAnimation {
+                                            running: true
+                                            PauseAnimation { duration: index * 380 }
+                                            NumberAnimation {
+                                                target: ring; property: "grow"; from: 0; to: 1
+                                                duration: 760; loops: Animation.Infinite; easing.type: Easing.OutQuad
+                                            }
+                                        }
+                                    }
+                                }
                                 Rectangle {
                                     anchors.fill: parent
                                     radius: width * 0.18
@@ -393,7 +621,6 @@ FocusScope {
                                     anchors.margins: parent.width * 0.045
                                     visible: slot.game !== null
                                     layer.enabled: true
-                                    layer.smooth: true
                                     layer.effect: OpacityMask {
                                         maskSource: Rectangle {
                                             width: artBox.width
@@ -407,10 +634,10 @@ FocusScope {
                                         width: parent.width * slot.zoom
                                         height: parent.height * slot.zoom
                                         source: slot.art
+                                        onStatusChanged: if (status === Image.Error && slot.custom) slot.broken = true
                                         fillMode: Image.PreserveAspectCrop
                                         asynchronous: true
                                         smooth: true
-                                        mipmap: true
                                     }
                                 }
 
@@ -424,34 +651,38 @@ FocusScope {
                                     }
                                 }
 
-                                // Checks one corner pixel: transparent means a round icon
-                                Canvas {
-                                    width: 40
-                                    height: 40
-                                    opacity: 0
-                                    property string url: slot.art
-                                    function check() {
-                                        if (!url) return;
-                                        if (isImageLoaded(url)) requestPaint();
-                                        else loadImage(url);
-                                    }
-                                    onUrlChanged: check()
-                                    onAvailableChanged: if (available) check()
-                                    onImageLoaded: requestPaint()
-                                    onPaint: {
-                                        if (!url || !isImageLoaded(url)) return;
-                                        var ctx = getContext("2d");
-                                        ctx.clearRect(0, 0, 40, 40);
-                                        ctx.drawImage(url, 0, 0, 40, 40);
-                                        var alpha = ctx.getImageData(4, 4, 1, 1).data[3];
-                                        slot.zoom = alpha < 40 ? root.circleZoom : 1.0;
+                                // Checks one corner pixel: transparent means a round icon.
+                                // The result is remembered, so each icon is measured once
+                                Loader {
+                                    active: slot.game !== null && !slot.custom && slot.known === undefined
+                                        && picture.status === Image.Ready
+                                    sourceComponent: Canvas {
+                                        width: 40
+                                        height: 40
+                                        opacity: 0
+                                        property string url: slot.stock
+                                        function check() {
+                                            if (!url || !available) return;
+                                            if (isImageLoaded(url)) requestPaint();
+                                            else loadImage(url);
+                                        }
+                                        Component.onCompleted: check()
+                                        onAvailableChanged: check()
+                                        onImageLoaded: requestPaint()
+                                        onPaint: {
+                                            if (!url || !slot.game || !isImageLoaded(url)) return;
+                                            var ctx = getContext("2d");
+                                            ctx.clearRect(0, 0, 40, 40);
+                                            ctx.drawImage(url, 0, 0, 40, 40);
+                                            root.rememberZoom(slot.game.title, ctx.getImageData(4, 4, 1, 1).data[3] < 40);
+                                        }
                                     }
                                 }
 
                                 Text {
                                     anchors.centerIn: parent
                                     visible: slot.game !== null && picture.status !== Image.Ready
-                                    text: slot.game ? slot.game.title.charAt(0).toUpperCase() : ""
+                                    text: slot.game ? root.nameOf(slot.game).charAt(0).toUpperCase() : ""
                                     color: root.accent
                                     font { family: root.fontName; pixelSize: parent.height * 0.45; bold: true }
                                 }
@@ -459,9 +690,10 @@ FocusScope {
                                     id: tap
                                     anchors.fill: parent
                                     enabled: slot.game !== null
+                                    onPressAndHold: { root.goTo(slot.pos); root.poke(slot.pos); picker.show(); }
                                     onClicked: {
                                         if (slot.selected) root.start();
-                                        else root.current = slot.pos;
+                                        else { root.goTo(slot.pos); root.poke(slot.pos); }
                                     }
                                 }
                             }
@@ -534,12 +766,13 @@ FocusScope {
                     { key: "A", tint: "#3ba935", label: "Start" },
                     { key: "B", tint: "#e0433c", label: "Menu" },
                     { key: "X", tint: "#1f87d8", label: root.showHidden ? "Unhide" : "Hide" },
-                    { key: "Y", tint: "#e5a50a", label: root.showHidden ? "Back" : "Hidden" }
+                    { key: "Y", tint: "#e5a50a", label: root.showHidden ? "Back" : "Hidden" },
+                    { key: "RT", tint: "#6b7683", label: "Edit" }
                 ]
                 Row {
                     spacing: unit
                     Rectangle {
-                        width: unit * 4.6; height: width; radius: width / 2
+                        width: unit * (modelData.key.length > 1 ? 7 : 4.6); height: unit * 4.6; radius: height / 2
                         gradient: Gradient {
                             GradientStop { position: 0; color: Qt.lighter(modelData.tint, 1.25) }
                             GradientStop { position: 1; color: modelData.tint }
@@ -580,15 +813,16 @@ FocusScope {
         }
     }
 
-    // Temporary status line for troubleshooting
+    // Status line for troubleshooting
     Text {
+        visible: root.showStatus
         anchors { right: parent.right; rightMargin: root.edge; top: parent.top; topMargin: unit * 2 }
         width: parent.width * 0.18
         horizontalAlignment: Text.AlignRight
         wrapMode: Text.Wrap
         color: root.textColor
         font.pixelSize: unit * 2.2
-        text: "v1.7 art: " + root.artState + (root.artReady ? " (ready)" : "")
+        text: "v1.13 art: " + root.artState + (root.artReady ? " (ready)" : "")
     }
 
     // Blocks touches while a game is starting
@@ -602,11 +836,10 @@ FocusScope {
         z: 10
         opacity: root.showArt ? 1 : 0
         visible: opacity > 0
-        Behavior on opacity { NumberAnimation { duration: 350 } }
+        Behavior on opacity { enabled: !root.snap; NumberAnimation { duration: 350 } }
 
         property var game: root.gameAt(root.current)
-        property string icon: game ? String(game.assets.tile || game.assets.boxFront
-            || game.assets.poster || game.assets.logo || "") : ""
+        property string icon: game ? (root.icons[game.title] || root.stockIcon(game)) : ""
         property var candidates: listArt(game)
         property int best: -1
         property bool hasArt: best >= 0
@@ -621,7 +854,17 @@ FocusScope {
 
         Timer {
             interval: 150; repeat: true; running: root.launching
-            onTriggered: splash.pick()
+            onTriggered: {
+                splash.pick();
+                // nothing left to wait for, so do not keep the player waiting
+                if (!artDelay.running && !root.artReady && !root.artBusy && !splash.loading())
+                    root.present();
+            }
+        }
+        function loading() {
+            for (var i = 0; i < arts.count; i++)
+                if (arts.itemAt(i) && arts.itemAt(i).status === Image.Loading) return true;
+            return false;
         }
 
         function listArt(g) {
@@ -630,6 +873,7 @@ FocusScope {
             var list = [String(Qt.resolvedUrl("art/" + name + ".jpg")),
                         String(Qt.resolvedUrl("art/" + name + ".png"))];
             if (root.heroUrl) list.push(root.heroUrl);
+            list = list.concat(root.storeArt);
             var web = [g.assets.screenshot, g.assets.background];
             for (var i = 0; i < web.length; i++)
                 if (web[i])   // ask Google for a larger copy
@@ -662,7 +906,7 @@ FocusScope {
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: splash.game ? splash.game.title : ""
+                text: root.nameOf(splash.game)
                 color: root.textColor
                 font { family: root.fontName; pixelSize: unit * 5; bold: true }
             }
@@ -714,19 +958,602 @@ FocusScope {
                 fillMode: Image.PreserveAspectFit
                 asynchronous: true
                 source: root.logoUrl
-                layer.enabled: true
-                layer.effect: DropShadow {
-                    radius: 16; samples: 25; color: "#cc000000"; verticalOffset: 4
-                }
             }
             Text {
                 anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: unit * 10 }
                 visible: logoArt.status !== Image.Ready
-                text: splash.game ? splash.game.title : ""
+                text: root.nameOf(splash.game)
                 color: "white"
                 style: Text.Outline
                 styleColor: "#80000000"
                 font { family: root.fontName; pixelSize: unit * 10; bold: true }
+            }
+        }
+    }
+
+    // Edit panel: icon, name and key art of a game
+    FocusScope {
+        id: picker
+        anchors.fill: parent
+        z: 8
+        property bool open: false
+        property string title
+        property string stock
+        property string note
+        property string mode: "icon"   // "icon", "name" or "art"
+        property string artNote
+        property var games: []         // key art choices, the first one is automatic
+        property int gameRequest: 0
+        property var previews: ({})    // SteamGridDB game id -> list of pictures
+        property int artIndex: 0       // the picture shown for the highlighted game
+        readonly property var artGame: games[results.currentIndex] || null
+        readonly property var artList: artGame && artGame.id ? previews[artGame.id] || null : null
+        readonly property var source: root.sources[title] || null
+        property string typed          // text in the field
+        property bool typing: false    // the on-screen keyboard is open
+        readonly property var hintList: {
+            var a = { key: "A", tint: "#3ba935" }, b = { key: "B", tint: "#e0433c" };
+            var x = { key: "X", tint: "#1f87d8" }, y = { key: "Y", tint: "#e5a50a" };
+            function h(k, label) { k.label = label; return k; }
+            if (typing) {
+                var keys = [h(a, "Type"), h(x, "Delete"), h(y, "Space"),
+                    { key: "RT", tint: "#6b7683", label: mode === "name" ? "Save" : "Search" }, h(b, "Back")];
+                if (mode === "name") keys.push({ key: "LB", tint: "#6b7683", label: "Original name" });
+                return keys;
+            }
+            if (mode === "art") {
+                var some = [h(a, "Choose")];
+                if (artList && artList.length > 1) some.push({ key: "LB", tint: "#6b7683", label: "" }, { key: "RB", tint: "#6b7683", label: "Other art" });
+                return some.concat([h(x, "Search"), h(b, "Back")]);
+            }
+            var list = [h(a, "Choose"), h(x, "Rename"), h(y, "Key art"), h(b, "Close")];
+            if (matches.length > 1) list.push({ key: "LB", tint: "#6b7683", label: "" }, { key: "RB", tint: "#6b7683", label: "Other matches" });
+            return list;
+        }
+
+        function setMode(m) {
+            mode = m;
+            typing = false;
+            gameRequest++;
+            if (m === "icon") { choices.forceActiveFocus(); return; }
+            typed = m === "name" ? (root.names[title] || title) : source ? source.name : title;
+            if (m === "name") { type(); return; }
+            results.forceActiveFocus();
+            findGames();
+        }
+        function type() {
+            typing = true;
+            keyboard.start();
+        }
+        function submit() {
+            if (mode === "name") { saveName(typed); return; }
+            typing = false;
+            results.forceActiveFocus();
+            findGames();
+        }
+        function addText(t) { if (typed.length < 60) typed += t; keyboard.autoCaps(); }
+        function deleteText() { typed = typed.slice(0, -1); keyboard.autoCaps(); }
+        function saveName(name) {
+            var t = title;
+            close();
+            root.setName(t, name);
+            root.poke(root.current);
+        }
+        function findGames() {
+            var mine = ++gameRequest, text = typed.trim();
+            var auto = [{ id: 0, name: "Automatic" }];
+            games = source ? auto.concat([source]) : auto;
+            results.currentIndex = games.length - 1;
+            if (!Sgdb.key) { artNote = "Add your SteamGridDB key to sgdb-key.js first"; return; }
+            if (!text) { artNote = "Type a game to search for"; return; }
+            artNote = "Searching SteamGridDB\u2026";
+            root.sgdb("search/autocomplete/" + encodeURIComponent(text), function(list) {
+                if (mine !== gameRequest) return;
+                var at = results.currentIndex;
+                games = games.concat(list.filter(function(g) { return !source || g.id !== source.id; }).slice(0, 20)
+                    .map(function(g) {
+                        var year = g.release_date ? new Date(g.release_date * 1000).getFullYear() : 0;
+                        return { id: g.id, name: g.name, year: year || 0 };
+                    }));
+                results.currentIndex = at;
+                artNote = list.length ? "Choose the game whose art to show" : "Nothing found, try another name";
+            }, function(why) { if (mine === gameRequest) artNote = "SteamGridDB: " + why; });
+        }
+        function chooseGame(n) {
+            var g = games[n];
+            if (!g) return;
+            var art = n === results.currentIndex && artList ? artList[artIndex] : null;
+            root.setSource(title, g.id ? { id: g.id, name: g.name, year: g.year || 0, hero: art ? art.url : g.hero || "" } : null);
+            close();
+            root.poke(root.current);
+        }
+        function loadPreview() {
+            var g = artGame;
+            if (!open || mode !== "art" || !g || !g.id) return;
+            if (previews[g.id] !== undefined) { firstArt(); return; }
+            root.sgdb("heroes/game/" + g.id + "?nsfw=false&humor=false&epilepsy=false&types=static", function(list) {
+                // starts with the one that is used when nothing is picked
+                var best = root.bestHero(list);
+                var sorted = best ? [best].concat(list.filter(function(e) { return e !== best; })) : [];
+                previews = root.changed(previews, g.id, sorted.map(function(e) { return { url: e.url, thumb: e.thumb || e.url }; }));
+                if (artGame && artGame.id === g.id) firstArt();
+            }, function(why) { if (artGame && artGame.id === g.id) artNote = "SteamGridDB: " + why; });
+        }
+        function firstArt() {          // the picked picture, if there is one
+            var at = 0, list = artList || [];
+            for (var i = 0; i < list.length; i++) if (artGame.hero && list[i].url === artGame.hero) at = i;
+            artIndex = at;
+        }
+        function turnArt(step) {
+            var n = artList ? artList.length : 0;
+            if (n < 2) return;
+            artIndex = (artIndex + step + n) % n;
+            if (root.moveVolume > 0) moveSound.play();
+        }
+        Timer { id: previewDelay; interval: 300; onTriggered: picker.loadPreview() }
+
+        function act(key) {
+            if (typing) {
+                if (key === "A") keyboard.press();
+                else if (key === "X") deleteText();
+                else if (key === "Y") addText(" ");
+                else if (key === "RT") submit();
+                else if (key === "LB" && mode === "name") saveName("");
+                else if (key === "B" && mode === "name") setMode("icon");
+                else if (key === "B") { typing = false; results.forceActiveFocus(); }
+            } else if (mode === "art") {
+                if (key === "A") chooseGame(results.currentIndex);
+                else if (key === "LB") turnArt(-1);
+                else if (key === "RB") turnArt(1);
+                else if (key === "X") type();
+                else if (key === "B") setMode("icon");
+            } else {
+                if (key === "A") choose(choices.currentIndex);
+                else if (key === "X") setMode("name");
+                else if (key === "Y") setMode("art");
+                else if (key === "LB") load(match - 1);
+                else if (key === "RB") load(match + 1);
+                else if (key === "B") close();
+            }
+        }
+        property var items: []
+        property var matches: []
+        property int match: 0
+        property var bad: ({})         // pictures that did not load
+        property int request: 0        // answers to older questions are ignored
+        visible: opacity > 0
+        opacity: open ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 180 } }
+
+        function show() {
+            var g = root.gameAt(root.current);
+            if (!g || root.launching || open) return;
+            title = g.title;
+            stock = root.stockIcon(g);
+            matches = [];
+            open = true;
+            forceActiveFocus();
+            setMode("icon");
+            clear();
+            if (!Sgdb.key) { note = "Add your SteamGridDB key to sgdb-key.js to see more icons"; return; }
+            search([title, title.replace(/\s*[:(\u2013\u2014|].*$|\s+-\s.*$/, "")]);
+        }
+        function close() {
+            request++;
+            gameRequest++;
+            typing = false;
+            open = false;
+            focus = false;
+            root.forceActiveFocus();
+        }
+        function clear() {
+            request++;
+            items = [{ kind: "own" }, { kind: "stock", url: stock }];
+            choices.currentIndex = 0;
+        }
+        function search(names) {
+            var mine = request, name = names[0];
+            note = "Searching SteamGridDB\u2026";
+            root.sgdb("search/autocomplete/" + encodeURIComponent(name), function(games) {
+                if (mine !== request) return;
+                if (!games.length && names.length > 1 && names[1] && names[1] !== name) { search([names[1]]); return; }
+                if (!games.length && !source) { note = "SteamGridDB does not know this game"; return; }
+                // same name first, then names that start the same, then the rest
+                var want = root.plain(name);
+                function rank(g) {
+                    var p = root.plain(g.name);
+                    return p === want ? 0 : want && p.indexOf(want) === 0 ? 1 : 2;
+                }
+                var sorted = [0, 1, 2].map(function(r) { return games.filter(function(g) { return rank(g) === r; }); });
+                var all = sorted[0].concat(sorted[1], sorted[2]);
+                if (source) all = [source].concat(all.filter(function(g) { return g.id !== source.id; }));
+                matches = all.slice(0, 10);
+                load(0);
+            }, function(why) { if (mine === request) note = "SteamGridDB: " + why; });
+        }
+        function load(n) {
+            if (n < 0 || n >= matches.length) return;
+            match = n;
+            clear();
+            var mine = request, waiting = 2, problem = "";
+            var name = matches[n].name + (matches.length > 1 ? "  (" + (n + 1) + " of " + matches.length + ")" : "");
+            note = "Loading " + name + "\u2026";
+            function add(list) {
+                if (mine !== request) return;
+                var more = list.map(function(e) {
+                    var big = !e.width || Math.max(e.width, e.height) > 512;
+                    return { kind: "web", url: big && e.thumb ? e.thumb : e.url, thumb: e.thumb || e.url };
+                });
+                var at = choices.currentIndex;
+                items = items.concat(more);
+                choices.currentIndex = at;
+                done();
+            }
+            function failed(why) { if (mine === request) { problem = why; done(); } }
+            function done() {
+                if (--waiting > 0) return;
+                note = items.length > 2 ? name : problem ? "SteamGridDB: " + problem : "No icons for " + name;
+            }
+            var query = "?nsfw=false&humor=false&epilepsy=false&types=static";
+            var id = matches[n].id;
+            root.sgdb("grids/game/" + id + query + "&dimensions=512x512,1024x1024", add, failed);
+            root.sgdb("icons/game/" + id + query, add, failed);
+        }
+        function choose(n) {
+            var item = items[n];
+            if (!item || bad[item.url]) return;
+            if (item.kind === "own") {
+                if (!root.askPhone(title)) note = "This needs the newer Pegasus app";
+                return;
+            }
+            root.setIcon(title, item.kind === "stock" ? "" : item.url);
+            close();
+            root.poke(root.current);
+        }
+
+        Keys.onPressed: {
+            var k = api.keys;
+            if (typing) {
+                // a real keyboard works too
+                if (event.key === Qt.Key_Backspace) { event.accepted = true; deleteText(); return; }
+                if (event.text.length === 1 && event.text.charCodeAt(0) >= 32) { event.accepted = true; addText(event.text); return; }
+                var step = event.key === Qt.Key_Left ? [-1, 0] : event.key === Qt.Key_Right ? [1, 0]
+                    : event.key === Qt.Key_Up ? [0, -1] : event.key === Qt.Key_Down ? [0, 1] : null;
+                if (step) { event.accepted = true; keyboard.move(step[0], step[1]); return; }
+            }
+            var key = k.isCancel(event) || event.key === Qt.Key_Back ? "B" : k.isAccept(event) ? "A"
+                : k.isDetails(event) ? "X" : k.isFilters(event) ? "Y" : typing && k.isPageDown(event) ? "RT"
+                : k.isNextPage(event) ? "RB" : k.isPrevPage(event) ? "LB" : "";
+            if (key) { event.accepted = true; if (!event.isAutoRepeat || typing && key === "X") act(key); }
+            else if (mode === "art" && (event.key === Qt.Key_Left || event.key === Qt.Key_Right)) {
+                event.accepted = true;
+                turnArt(event.key === Qt.Key_Left ? -1 : 1);
+            }
+            else if (k.isPageUp(event) || k.isPageDown(event)
+                     || event.key === Qt.Key_Up || event.key === Qt.Key_Down
+                     || event.key === Qt.Key_Left || event.key === Qt.Key_Right) event.accepted = true;
+        }
+
+        Rectangle { anchors.fill: parent; color: "#90304050" }
+        MouseArea { anchors.fill: parent; onClicked: picker.close() }
+
+        Rectangle {
+            id: panel
+            anchors.centerIn: parent
+            width: Math.min(parent.width - root.edge * 2, unit * 170)
+            height: unit * 88
+            radius: unit * 5
+            color: "#f4f8fb"
+            scale: picker.open ? 1 : 0.9
+            Behavior on scale { NumberAnimation { duration: 240; easing.type: Easing.OutBack } }
+            MouseArea { anchors.fill: parent }   // keeps taps from closing the panel
+
+            Text {
+                id: pickerTitle
+                anchors { left: parent.left; top: parent.top; margins: unit * 4 }
+                width: parent.width - unit * 22
+                text: picker.mode === "name" ? "Rename " + picker.title
+                    : (picker.mode === "art" ? "Key art for " : "Icon for ") + (root.names[picker.title] || picker.title)
+                elide: Text.ElideRight
+                color: root.textColor
+                font { family: root.fontName; pixelSize: unit * 5; bold: true }
+            }
+            Text {
+                anchors { left: pickerTitle.left; top: pickerTitle.bottom; topMargin: unit * 0.5 }
+                width: pickerTitle.width
+                text: picker.mode === "icon" ? picker.note : picker.mode === "art" ? picker.artNote
+                    : "The new name is only used here in Pegasus"
+                elide: Text.ElideRight
+                color: "#7a838e"
+                font { family: root.fontName; pixelSize: unit * 3 }
+            }
+            Rectangle {
+                anchors { right: parent.right; top: parent.top; margins: unit * 3 }
+                width: unit * 9; height: width; radius: width / 2
+                color: "white"
+                Text { anchors.centerIn: parent; text: "\u00d7"; color: root.accent; font { pixelSize: unit * 7; bold: true } }
+                MouseArea { anchors.fill: parent; onClicked: picker.close() }
+            }
+
+            // Shared text field: the new name, or the game to search for
+            Rectangle {
+                id: fieldBox
+                visible: picker.mode !== "icon"
+                anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: unit * 4; rightMargin: unit * 4; topMargin: unit * 17 }
+                height: unit * 10
+                radius: height / 2
+                color: picker.typing ? root.accent : "#22000000"
+                Rectangle { anchors { fill: parent; margins: unit * 0.6 } radius: height / 2; color: "white" }
+                Item {
+                    anchors { fill: parent; leftMargin: unit * 5; rightMargin: unit * 5 }
+                    clip: true
+                    Text {
+                        id: fieldText
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: Math.min(0, parent.width - width - unit)      // keeps the end in view
+                        text: picker.typed
+                        textFormat: Text.PlainText
+                        color: root.textColor
+                        font { family: root.fontName; pixelSize: unit * 4.4 }
+                    }
+                    Rectangle {
+                        width: unit * 0.4; height: unit * 5.5
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: fieldText.x + fieldText.width + unit * 0.2
+                        color: root.accent
+                        visible: picker.typing
+                        SequentialAnimation on opacity {
+                            running: picker.typing
+                            loops: Animation.Infinite
+                            PauseAnimation { duration: 450 }
+                            PropertyAction { value: 0 }
+                            PauseAnimation { duration: 450 }
+                            PropertyAction { value: 1 }
+                        }
+                    }
+                }
+                MouseArea { anchors.fill: parent; enabled: !picker.typing; onClicked: picker.type() }
+            }
+
+            // On-screen keyboard, for the D-pad and for touch
+            Item {
+                id: keyboard
+                visible: picker.typing
+                anchors { left: fieldBox.left; right: fieldBox.right; top: fieldBox.bottom; bottom: hints.top; topMargin: unit * 1.5; bottomMargin: unit * 1.5 }
+                property bool caps: false
+                property int at: 0
+                // [label or character, first column, columns wide]; ten columns per row
+                readonly property var keys: {
+                    var list = [];
+                    ["1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm-:&", ".,!?()+/#*"].forEach(function(row) {
+                        for (var i = 0; i < 10; i++) list.push({ ch: row.charAt(i), row: list.length / 10 | 0, col: i, span: 1 });
+                    });
+                    list.push({ go: "shift", row: 5, col: 0, span: 2 }, { go: "space", row: 5, col: 2, span: 4 },
+                              { go: "delete", row: 5, col: 6, span: 2 }, { go: "done", row: 5, col: 8, span: 2 });
+                    return list;
+                }
+                function find(row, col) {
+                    for (var i = 0; i < keys.length; i++)
+                        if (keys[i].row === row && col >= keys[i].col && col < keys[i].col + keys[i].span) return i;
+                    return at;
+                }
+                function start() { forceActiveFocus(); at = find(1, 0); autoCaps(); }
+                function autoCaps() { caps = picker.typed === "" || picker.typed.slice(-1) === " "; }
+                function move(dx, dy) {
+                    var key = keys[at], next = at;
+                    if (dx) next = find(key.row, (dx > 0 ? key.col + key.span : key.col + 9) % 10);
+                    else if (key.row + dy >= 0 && key.row + dy <= 5) next = find(key.row + dy, key.col);
+                    if (next === at) return;
+                    at = next;
+                    if (root.moveVolume > 0) moveSound.play();
+                }
+                function press() {
+                    var key = keys[at];
+                    if (key.ch) picker.addText(caps ? key.ch.toUpperCase() : key.ch);
+                    else if (key.go === "shift") caps = !caps;
+                    else if (key.go === "space") picker.addText(" ");
+                    else if (key.go === "delete") picker.deleteText();
+                    else picker.submit();
+                }
+                Repeater {
+                    model: keyboard.keys
+                    Rectangle {
+                        property bool selected: index === keyboard.at
+                        x: modelData.col * keyboard.width / 10 + unit * 0.4
+                        y: modelData.row * keyboard.height / 6 + unit * 0.4
+                        width: modelData.span * keyboard.width / 10 - unit * 0.8
+                        height: keyboard.height / 6 - unit * 0.8
+                        radius: unit * 2
+                        color: selected ? root.accent : modelData.go === "shift" && keyboard.caps ? "#bfe6f5" : "white"
+                        scale: keyTap.pressed ? 0.92 : 1
+                        Text {
+                            anchors.centerIn: parent
+                            text: modelData.ch ? (keyboard.caps ? modelData.ch.toUpperCase() : modelData.ch)
+                                : modelData.go === "shift" ? "Shift" : modelData.go === "space" ? "Space"
+                                : modelData.go === "delete" ? "Delete" : picker.mode === "name" ? "Save" : "Search"
+                            textFormat: Text.PlainText
+                            color: parent.selected ? "white" : root.textColor
+                            font { family: root.fontName; pixelSize: unit * (modelData.ch ? 4 : 3.2); bold: true }
+                        }
+                        MouseArea {
+                            id: keyTap
+                            anchors.fill: parent
+                            onClicked: { keyboard.at = index; keyboard.press(); }
+                        }
+                    }
+                }
+            }
+
+            // Games to take the key art from
+            ListView {
+                id: results
+                visible: picker.mode === "art" && !picker.typing
+                anchors { left: parent.left; top: fieldBox.bottom; bottom: hints.top; leftMargin: unit * 4; topMargin: unit * 2; bottomMargin: unit * 2 }
+                width: parent.width * 0.5
+                clip: true
+                model: picker.games
+                highlightMoveDuration: 120
+                onCurrentIndexChanged: {
+                    picker.artIndex = 0;
+                    previewDelay.restart();
+                    if (picker.open && activeFocus && root.moveVolume > 0) moveSound.play();
+                }
+                onModelChanged: previewDelay.restart()
+                delegate: Item {
+                    width: results.width
+                    height: unit * 9
+                    property bool used: picker.source ? modelData.id === picker.source.id : modelData.id === 0
+                    Rectangle {
+                        anchors { fill: parent; margins: unit * 0.5 }
+                        radius: height / 2
+                        color: parent.ListView.isCurrentItem ? root.accent : "white"
+                    }
+                    Text {
+                        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: unit * 4; rightMargin: unit * 4 }
+                        text: (parent.used ? "\u2713 " : "") + modelData.name + (modelData.year ? "  (" + modelData.year + ")" : "")
+                            + (modelData.id ? "" : ": match by name")
+                        elide: Text.ElideRight
+                        color: parent.ListView.isCurrentItem ? "white" : root.textColor
+                        font { family: root.fontName; pixelSize: unit * 3.4; bold: parent.used }
+                    }
+                    MouseArea {      // first tap previews, second tap chooses
+                        anchors.fill: parent
+                        onClicked: {
+                            results.forceActiveFocus();
+                            if (results.currentIndex === index) picker.chooseGame(index);
+                            else results.currentIndex = index;
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                id: previewBox
+                visible: picker.mode === "art" && !picker.typing
+                anchors { left: results.right; right: parent.right; top: results.top; leftMargin: unit * 3; rightMargin: unit * 4 }
+                height: width * 0.45
+                color: "#e3eaf0"
+                clip: true
+                property var art: picker.artList ? picker.artList[picker.artIndex] || null : null
+                Image {
+                    id: heroPreview
+                    anchors.fill: parent
+                    source: previewBox.art ? previewBox.art.thumb : ""
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                }
+                Image {      // loads the next one ahead of time
+                    visible: false
+                    asynchronous: true
+                    source: picker.artList && picker.artList.length > 1
+                        ? picker.artList[(picker.artIndex + 1) % picker.artList.length].thumb : ""
+                }
+                Text {
+                    anchors { fill: parent; margins: unit * 2 }
+                    visible: heroPreview.status !== Image.Ready
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    wrapMode: Text.Wrap
+                    text: !picker.artGame || !picker.artGame.id ? "Uses the game with the same name"
+                        : picker.artList && !picker.artList.length ? "This game has no key art"
+                        : heroPreview.status === Image.Error ? "This picture did not load" : "Loading\u2026"
+                    color: "#7a838e"
+                    font { family: root.fontName; pixelSize: unit * 3 }
+                }
+                MouseArea { anchors.fill: parent; onClicked: picker.turnArt(1) }
+            }
+            Text {
+                visible: previewBox.visible && picker.artList !== null && picker.artList.length > 1
+                anchors { horizontalCenter: previewBox.horizontalCenter; top: previewBox.bottom; topMargin: unit * 1.2 }
+                text: picker.artList ? "\u2039  " + (picker.artIndex + 1) + " of " + picker.artList.length + "  \u203a" : ""
+                color: root.textColor
+                font { family: root.fontName; pixelSize: unit * 3.2; bold: true }
+            }
+
+            GridView {
+                id: choices
+                visible: picker.mode === "icon"
+                anchors {
+                    left: parent.left; right: parent.right; top: parent.top; bottom: hints.top
+                    leftMargin: unit * 4; rightMargin: unit * 2; topMargin: unit * 17; bottomMargin: unit * 2
+                }
+                clip: true
+                focus: true
+                property int across: Math.max(3, Math.floor(width / (unit * 21)))
+                cellWidth: Math.floor(width / across)
+                cellHeight: cellWidth
+                cacheBuffer: cellHeight
+                model: picker.items
+                onCurrentIndexChanged: if (picker.open && activeFocus && root.moveVolume > 0) moveSound.play()
+                delegate: Item {
+                    id: choice
+                    width: choices.cellWidth
+                    height: choices.cellHeight
+                    property bool selected: GridView.isCurrentItem
+                    Rectangle {      // highlight ring
+                        anchors { fill: parent; margins: unit * 0.3 }
+                        radius: width * 0.18
+                        color: root.accent
+                        visible: choice.selected
+                    }
+                    Rectangle {
+                        anchors { fill: parent; margins: unit * 1.2 }
+                        radius: width * 0.16
+                        color: "white"
+                        Image {
+                            id: preview
+                            anchors { fill: parent; margins: parent.width * 0.1; bottomMargin: parent.width * (caption.text ? 0.26 : 0.1) }
+                            source: modelData.thumb || modelData.url || ""
+                            sourceSize { width: 256; height: 256 }
+                            onStatusChanged: if (status === Image.Error && modelData.kind === "web") picker.bad[modelData.url] = true
+                            fillMode: Image.PreserveAspectFit
+                            asynchronous: true
+                        }
+                        Text {
+                            anchors.centerIn: preview
+                            visible: preview.status !== Image.Ready
+                            text: modelData.kind === "own" ? "+" : preview.status === Image.Error ? "?" : "\u2026"
+                            color: root.accent
+                            font { family: root.fontName; pixelSize: unit * 9; bold: true }
+                        }
+                        Text {
+                            id: caption
+                            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: parent.width * 0.07 }
+                            text: modelData.kind === "own" ? "From phone" : modelData.kind === "stock" ? "Original" : ""
+                            color: root.textColor
+                            font { family: root.fontName; pixelSize: unit * 2.5; bold: true }
+                        }
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: { choices.currentIndex = index; picker.choose(index); }
+                    }
+                }
+            }
+
+            Row {
+                id: hints
+                anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: unit * 2.5 }
+                height: unit * 6
+                spacing: unit * 4
+                Repeater {
+                    model: picker.hintList
+                    Row {
+                        spacing: unit
+                        anchors.verticalCenter: parent.verticalCenter
+                        Rectangle {
+                            width: unit * (modelData.key.length > 1 ? 7 : 4.6); height: unit * 4.6; radius: height / 2
+                            color: modelData.tint
+                            Text { anchors.centerIn: parent; text: modelData.key; color: "white"; font { family: root.fontName; pixelSize: unit * 3; bold: true } }
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: modelData.label
+                            color: root.textColor
+                            font { family: root.fontName; pixelSize: unit * 2.8 }
+                        }
+                        TapHandler { margin: unit; onTapped: picker.act(modelData.key) }
+                    }
+                }
             }
         }
     }

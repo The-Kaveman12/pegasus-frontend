@@ -14,7 +14,7 @@ FocusScope {
     property color bgBottom: "#dce6ee"
     property color textColor: "#4a525c"
     property real circleZoom: 1.29  // how far round icons are enlarged to fill a tile
-    property real musicVolume: 0.5   // menu music, 0 (off) to 1
+    property real musicVolume: 0   // menu music, 0 (off) to 1
     property real moveVolume: 0.6    // cursor sound, 0 (off) to 1
     property real selectVolume: 0.8  // start sound, 0 (off) to 1
     property bool showStatus: false  // set to true to troubleshoot missing art
@@ -26,7 +26,24 @@ FocusScope {
     property bool launching: false
 
     // Sounds: replace the files in the sounds folder to change them
-    SoundEffect { id: moveSound; source: "sounds/move.wav"; volume: root.moveVolume }
+    // Several players take turns, so quick moves do not cut each other off
+    Repeater {
+        id: movePlayers
+        model: root.moveVolume > 0 ? 6 : 0
+        Item {
+            property alias sound: player
+            SoundEffect { id: player; source: "sounds/move.wav"; volume: root.moveVolume }
+        }
+    }
+    QtObject {
+        id: moveSound
+        property int turn: 0
+        function play() {
+            if (!movePlayers.count) return;
+            turn = (turn + 1) % movePlayers.count;
+            movePlayers.itemAt(turn).sound.play();
+        }
+    }
     SoundEffect { id: selectSound; source: "sounds/select.wav"; volume: root.selectVolume }
     // Menu music: fades out when a game starts, and is stopped in the background
     SoundEffect {
@@ -49,7 +66,7 @@ FocusScope {
     function goTo(pos) {
         if (launching || picker.open || pos === current || pos < 0 || pos >= shown.length) return;
         current = pos;
-        if (moveVolume > 0) moveSound.play();
+        var t0 = Date.now(); moveSound.play(); console.log("TT move", current, "took", Date.now() - t0);
     }
     property bool showArt: false
 
@@ -354,11 +371,6 @@ FocusScope {
         rebuild();
     }
 
-    onSourcesChanged: console.log("TT sources", JSON.stringify(sources))
-    onHeroUrlChanged: console.log("TT hero", heroUrl)
-    Connections { target: picker
-        function onModeChanged() { console.log("TT mode", picker.mode) }
-        function onArtIndexChanged() { console.log("TT artIndex", picker.artIndex) } }
     Component.onCompleted: {
         zooms = api.memory.get("roundIcons") || {};
         icons = api.memory.get("icons") || {};
@@ -827,7 +839,7 @@ FocusScope {
         wrapMode: Text.Wrap
         color: root.textColor
         font.pixelSize: unit * 2.2
-        text: "v1.13 art: " + root.artState + (root.artReady ? " (ready)" : "")
+        text: "v1.14 art: " + root.artState + (root.artReady ? " (ready)" : "")
     }
 
     // Blocks touches while a game is starting
