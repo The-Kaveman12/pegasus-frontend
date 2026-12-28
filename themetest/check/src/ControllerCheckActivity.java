@@ -183,6 +183,7 @@ public class ControllerCheckActivity extends Activity {
     private static class Recorder implements InputManager.InputDeviceListener {
         private static final int MAX_STATES = 12;
         private static final int MAX_EVENTS = 24;
+        private static final int MAX_REPLIES = 20;
         private static Recorder s_instance;
 
         final Context m_context;
@@ -194,6 +195,7 @@ public class ControllerCheckActivity extends Activity {
         boolean m_listening = false;
         boolean m_paused = false;
         String m_formats;
+        final List<String> m_replies = new ArrayList<>();
         boolean m_touch_device;
         boolean m_touch_event;
         Runnable m_on_change;
@@ -214,6 +216,9 @@ public class ControllerCheckActivity extends Activity {
                 final JSONArray states = new JSONArray(m_saved.getString("states", "[]"));
                 for (int i = 0; i < states.length(); i++)
                     m_states.add(states.getString(i));
+                final JSONArray replies = new JSONArray(m_saved.getString("replies", "[]"));
+                for (int i = 0; i < replies.length(); i++)
+                    m_replies.add(replies.getString(i));
                 final JSONArray events = new JSONArray(m_saved.getString("events", "[]"));
                 for (int i = 0; i + 1 < events.length(); i += 2)
                     m_events.put(events.getString(i), events.getString(i + 1));
@@ -232,6 +237,7 @@ public class ControllerCheckActivity extends Activity {
                 .putString("states", new JSONArray(m_states).toString())
                 .putString("events", events.toString())
                 .putString("formats", m_formats)
+                .putString("replies", new JSONArray(m_replies).toString())
                 .putBoolean("touch_device", m_touch_device)
                 .putBoolean("touch_event", m_touch_event)
                 .apply();
@@ -258,6 +264,7 @@ public class ControllerCheckActivity extends Activity {
             m_states.clear();
             m_events.clear();
             m_formats = "";
+            m_replies.clear();
             m_touch_device = false;
             m_touch_event = false;
             snapshot();
@@ -312,6 +319,13 @@ public class ControllerCheckActivity extends Activity {
         @Override public void onInputDeviceRemoved(int id) { changed(); }
         @Override public void onInputDeviceChanged(int id) { changed(); }
 
+        void addReply(String reply) {
+            if (m_replies.size() >= MAX_REPLIES)
+                m_replies.remove(0);
+            m_replies.add("at " + now() + ": " + reply);
+            save();
+        }
+
         String verdict() {
             if (m_touch_event)
                 return "Yes: the controller sent touches, like a touchscreen.";
@@ -330,6 +344,10 @@ public class ControllerCheckActivity extends Activity {
                 out.append("  ").append(entry.getKey()).append(": ").append(entry.getValue()).append('\n');
             if (m_events.isEmpty())
                 out.append("  none\n");
+            if (!m_replies.isEmpty())
+                out.append("\nLast replies of the controller:\n");
+            for (int i = 0; i < m_replies.size(); i++)
+                out.append("  ").append(i + 1).append(". ").append(m_replies.get(i)).append('\n');
             if (!m_formats.isEmpty())
                 out.append("\nWhat the controller says about its data:\n").append(m_formats);
             for (int i = m_states.size() - 1; i >= 0; i--)
@@ -464,7 +482,8 @@ public class ControllerCheckActivity extends Activity {
         bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         final Button copy = button("Copy report", surface, accent, color, color_on, v -> copyReport());
         bar.addView(copy);
-        bar.addView(button("Read more", surface, accent, color, color_on, v -> readMore()));
+        bar.addView(button("Last reply", surface, accent, color, color_on, v -> withController(false)));
+        bar.addView(button("Read more", surface, accent, color, color_on, v -> withController(true)));
         bar.addView(button("Start over", surface, accent, color, color_on, v -> m_recorder.clear()));
         bar.addView(button("Close", surface, accent, color, color_on, v -> finish()));
         page.addView(bar);
@@ -484,10 +503,10 @@ public class ControllerCheckActivity extends Activity {
         content.addView(card);
 
         final TextView steps = text(
-            "1. With Razer's Virtual Controller off, connect the controller and press a few buttons here.\n"
-            + "2. Leave this page open. In Razer Cortex, turn Virtual Controller on and start a touch game. Press some buttons you have mapped.\n"
-            + "3. Come back here from the recent apps, without closing the game. Press the same buttons again.\n"
-            + "4. Close the game and Razer Cortex. Choose Read more here, and allow access to the controller.\n"
+            "1. Choose Last reply once and allow access to the controller. Do not unplug it after this.\n"
+            + "2. In Razer Cortex, start a touch game with Virtual Controller on. Press one button you have mapped.\n"
+            + "3. Force stop Razer Cortex, come back here and choose Last reply.\n"
+            + "4. Move that button to another spot on the screen, and repeat steps 2 and 3 a few times.\n"
             + "5. Choose Copy report.", 15, color);
         steps.setLineSpacing(dp(3), 1);
         steps.setPadding(dp(20), dp(16), dp(20), dp(16));
@@ -588,7 +607,11 @@ public class ControllerCheckActivity extends Activity {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show();
     }
 
-    private void readMore() {
+    private boolean m_want_formats;
+
+    // Asks for access first, then reads the formats or the last reply
+    private void withController(boolean formats) {
+        m_want_formats = formats;
         final UsbManager manager = (UsbManager) getSystemService(USB_SERVICE);
         final UsbDevice device = manager != null ? findController(manager) : null;
         if (device == null) {
@@ -596,7 +619,7 @@ public class ControllerCheckActivity extends Activity {
             return;
         }
         if (manager.hasPermission(device)) {
-            readFormats(manager, device);
+            read(manager, device);
             return;
         }
         if (m_permission == null) {
@@ -606,7 +629,7 @@ public class ControllerCheckActivity extends Activity {
                     // asks the system again, the content of the message is not trusted
                     final UsbDevice found = findController(manager);
                     if (found != null && manager.hasPermission(found))
-                        readFormats(manager, found);
+                        read(manager, found);
                     else
                         say("Android did not allow access to the controller");
                 }
@@ -617,6 +640,78 @@ public class ControllerCheckActivity extends Activity {
         final int mutable = Build.VERSION.SDK_INT >= 31 ? android.app.PendingIntent.FLAG_MUTABLE : 0;
         manager.requestPermission(device, android.app.PendingIntent.getBroadcast(
             this, 0, new Intent(PERMISSION).setPackage(getPackageName()), mutable));
+    }
+
+    private void read(UsbManager manager, UsbDevice device) {
+        if (m_want_formats)
+            readFormats(manager, device);
+        else
+            readReply(manager, device);
+    }
+
+    private void readReply(UsbManager manager, UsbDevice device) {
+        if (m_reading)
+            return;
+        m_reading = true;
+        m_recorder.m_paused = true;
+        new Thread(() -> {
+            String result;
+            try {
+                result = lastReply(manager, device);
+            }
+            catch (RuntimeException e) {
+                result = "could not read: " + e;
+            }
+            final String text = result;
+            m_handler.post(() -> {
+                m_recorder.addReply(text);
+                say("Reply " + m_recorder.m_replies.size() + " saved");
+            });
+            m_handler.postDelayed(() -> {
+                m_reading = false;
+                m_recorder.m_paused = false;
+                m_recorder.snapshot();
+            }, 1500);
+        }).start();
+    }
+
+    // The part of the controller that takes commands has no buttons. Razer
+    // devices keep the answer to the last command there until the next one, and
+    // this reads it (GET_REPORT). No command is sent.
+    private static String lastReply(UsbManager manager, UsbDevice device) {
+        final int COMMAND_PART = 3;
+        final int GET_REPORT = 0x01;
+        final int FEATURE = 0x03;
+        final int CLASS_FROM_INTERFACE = UsbConstants.USB_DIR_IN | UsbConstants.USB_TYPE_CLASS | 0x01;
+
+        UsbInterface part = null;
+        for (int i = 0; i < device.getInterfaceCount(); i++) {
+            final UsbInterface other = device.getInterface(i);
+            if (other.getId() == COMMAND_PART && other.getInterfaceClass() == UsbConstants.USB_CLASS_HID)
+                part = other;
+        }
+        if (part == null)
+            return "this controller has no known command part";
+
+        final android.hardware.usb.UsbDeviceConnection link = manager.openDevice(device);
+        if (link == null)
+            return "could not open the controller";
+        try {
+            if (!link.claimInterface(part, true))
+                return "in use by another app, force stop Razer Cortex and try again";
+            try {
+                final byte[] data = new byte[RazerReply.SIZE];
+                final int length = link.controlTransfer(CLASS_FROM_INTERFACE, GET_REPORT,
+                    FEATURE << 8, part.getId(), data, data.length, 1000);
+                return length < 0 ? "no answer" : RazerReply.describe(data, length);
+            }
+            finally {
+                link.releaseInterface(part);
+            }
+        }
+        finally {
+            link.close();
+        }
     }
 
     private void readFormats(UsbManager manager, UsbDevice device) {
@@ -656,8 +751,7 @@ public class ControllerCheckActivity extends Activity {
         return false;
     }
 
-    // Uses only the standard USB request for reading a descriptor (GET_DESCRIPTOR).
-    // Nothing is ever written to the controller.
+    // Uses only the standard USB request for reading a descriptor (GET_DESCRIPTOR)
     private static String describeFormats(UsbManager manager, UsbDevice device) {
         final int GET_DESCRIPTOR = 0x06;
         final int REPORT_DESCRIPTOR = 0x22;
