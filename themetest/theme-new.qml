@@ -11,7 +11,7 @@ FocusScope {
     property int rows: 3
     property bool startDark: true    // look until the LT button is first used
     component Look: QtObject {
-        property color accent; property color onAccent       // highlight, and text on it
+        property color accent; property color accentText       // highlight, and text on it
         property color bgTop; property color bgBottom
         property color text; property color faintText
         property color surface                               // tiles, title and bars
@@ -23,7 +23,7 @@ FocusScope {
     }
     Look {
         id: light
-        accent: "#22b5e8"; onAccent: "#ffffff"
+        accent: "#22b5e8"; accentText: "#ffffff"
         bgTop: "#ffffff"; bgBottom: "#dce6ee"
         text: "#4a525c"; faintText: "#7a838e"
         surface: "#ffffff"
@@ -35,7 +35,7 @@ FocusScope {
     }
     Look {
         id: midnight
-        accent: "#3cc3f2"; onAccent: "#0b1420"
+        accent: "#3cc3f2"; accentText: "#0b1420"
         bgTop: "#17263a"; bgBottom: "#0b1420"
         text: "#dbe7f2"; faintText: "#9fb0c2"
         surface: "#22364c"
@@ -67,7 +67,7 @@ FocusScope {
         if (moveVolume > 0) moveSound.play();
     }
     property color accent: mix(light.accent, midnight.accent)
-    property color onAccent: mix(light.onAccent, midnight.onAccent)
+    property color accentText: mix(light.accentText, midnight.accentText)
     property color bgTop: mix(light.bgTop, midnight.bgTop)
     property color bgBottom: mix(light.bgBottom, midnight.bgBottom)
     property color textColor: mix(light.text, midnight.text)
@@ -1530,7 +1530,7 @@ FocusScope {
                                 : modelData.go === "shift" ? "Shift" : modelData.go === "space" ? "Space"
                                 : modelData.go === "delete" ? "Delete" : picker.mode === "name" ? "Save" : "Search"
                             textFormat: Text.PlainText
-                            color: parent.selected ? root.onAccent : root.textColor
+                            color: parent.selected ? root.accentText : root.textColor
                             font { family: root.fontName; pixelSize: unit * (modelData.ch ? 4 : 3.2); bold: true }
                         }
                         MouseArea {
@@ -1571,7 +1571,7 @@ FocusScope {
                         text: (parent.used ? "\u2713 " : "") + modelData.name + (modelData.year ? "  (" + modelData.year + ")" : "")
                             + (modelData.id ? "" : ": match by name")
                         elide: Text.ElideRight
-                        color: parent.ListView.isCurrentItem ? root.onAccent : root.textColor
+                        color: parent.ListView.isCurrentItem ? root.accentText : root.textColor
                         font { family: root.fontName; pixelSize: unit * 3.4; bold: parent.used }
                     }
                     MouseArea {      // first tap previews, second tap chooses

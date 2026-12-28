@@ -18,18 +18,12 @@ ENT=KEYCODE_ENTER; PGD=KEYCODE_PAGE_DOWN; R=KEYCODE_DPAD_RIGHT
 B=KEYCODE_ESCAPE; DN=KEYCODE_DPAD_DOWN; X=KEYCODE_I; Y=KEYCODE_F
 log(){ adb shell cat $C/lastrun.log | grep -aE "TT |theme.qml" | grep -avE "/art/|font.ttf|restoreMode|TT typed .*[a-z]$" | cut -c1-230 | sed "s/^/RES $1 /"; }
 LT=KEYCODE_PAGE_UP
-shot "first start, dark"; k $R; k $R; k KEYCODE_DPAD_DOWN; sleep 2; shot "dark, moved"
-k $PGD; sleep 4; shot "dark icons"; k $X; sleep 2; shot "dark keyboard"; k $B; sleep 1; k $Y; sleep 4; k $DN; sleep 3; shot "dark key art list"; k $B; sleep 1; k $B; sleep 2
-k $Y; sleep 2; shot "dark hidden page, empty"; k $Y; sleep 2
-k $LT; sleep 2; shot "LT: light"; k $PGD; sleep 4; shot "light icons"; k $X; sleep 2; shot "light keyboard"; k $B; sleep 1; k $Y; sleep 4; shot "light key art"; k $B; sleep 1; k $B; sleep 2
-adb shell am force-stop $PKG; sleep 1; adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 12; shot "restart: stays light"
-SZ=$(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1); H=${SZ%x*}; W=${SZ#*x}; echo "RES size $W x $H"
-# switch pill sits left of the clock pill, bottom right
-adb shell input tap $((W - H*9/100 - H*34/100)) $((H*935/1000)); sleep 2; shot "tapped switch: dark"
-k 104; sleep 2; shot "L2 key: light"; k 104; sleep 2; shot "L2 key: dark"
-adb shell am force-stop $PKG; sleep 1; adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 12; shot "restart: stays dark"
-k KEYCODE_E; sleep 2; shot "page 2, dark"; k KEYCODE_Q; sleep 2; k $ENT; sleep 0.4; shot "launching"
-log A
+k $PGD; sleep 4; k $X; sleep 2; shot "dark keyboard"; k $B; sleep 1; k $Y; sleep 3; shot "dark list"; k $B; sleep 1; k $B; sleep 2
+k 104; sleep 2; shot "L2 key: light"; k $PGD; sleep 4; k $X; sleep 2; shot "light keyboard"; k $B; sleep 1; k $Y; sleep 3; shot "light list"; k $B; sleep 1; k $B; sleep 2
+k 104; sleep 2; shot "L2 key: dark"; log A
+k $R; k $R; k $R; k $R; sleep 2; k $ENT; sleep 2.2; shot "Contacts: launch screen"; sleep 1; shot "later"
+sleep 8; adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 4; shot "back from the game"
+log B; adb shell cat $C/lastrun.log | grep -aic "qml" | sed 's/^/RES qml lines in log: /'
 adb logcat -d | grep -aE "E AndroidRuntime|FATAL" | head -8 | cut -c1-200 | sed 's/^/RES log /'
 kill $MOCK
 for n in $(seq 1 $T); do convert s$n.png -resize 1000x1000 -quality 70 s$n.jpg; echo "BEGIN i$n"; base64 -w 2000 s$n.jpg; echo END; done
