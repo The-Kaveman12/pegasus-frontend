@@ -67,6 +67,12 @@ final class ReplyLog {
         line(ms, text);
     }
 
+    // Cortex sends this when a game with Virtual Controller comes to the front,
+    // and the same with 1 when it leaves
+    static boolean isTouchMode(byte[] data, int length) {
+        return length == RazerReply.SIZE && data[0] == 2 && data[6] == 0x05 && data[7] == 0x04 && data[8] == 3;
+    }
+
     // Returns true if there was something new
     synchronized boolean reply(long ms, byte[] data, int length) {
         m_now = ms;

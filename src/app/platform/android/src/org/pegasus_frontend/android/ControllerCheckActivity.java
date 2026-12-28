@@ -515,9 +515,9 @@ public class ControllerCheckActivity extends Activity {
 
         final TextView steps = text(
             "1. In Razer Cortex, map only the A button of a touch game, in the TOP LEFT corner. Then force stop Cortex.\n"
-            + "2. Choose Watch and Close here. Do not unplug the controller after this.\n"
-            + "3. Start the game from Cortex with Virtual Controller on. Press A five times, and see if the game reacts.\n"
-            + "4. Come back here from the recent apps, and choose Stop.\n"
+            + "2. Choose Watch here. It starts right away. Do not unplug the controller after this.\n"
+            + "3. Start the game from Cortex with Virtual Controller on. A message says when touch mode is on. Press A five times.\n"
+            + "4. Come back here from the recent apps, and choose Stop. A message says if the run worked.\n"
             + "5. Repeat all of it with A in the BOTTOM RIGHT corner. Then choose Copy.", 15, color);
         steps.setLineSpacing(dp(3), 1);
         steps.setPadding(dp(20), dp(16), dp(20), dp(16));
@@ -661,9 +661,9 @@ public class ControllerCheckActivity extends Activity {
     }
 
     // Checks the last reply over and over, also while another app is in front.
-    // If the part for commands is in use, it is borrowed for a moment: once a
-    // second, or in the close way also many times during the first seconds, as
-    // Razer's app sends its commands in short bursts. No command is sent.
+    // If the part for commands is in use, it is borrowed for a moment: many times
+    // during the first seconds, as Razer's app sends its commands in short
+    // bursts, and then once a second. No command is sent.
     private static class Watcher extends Thread {
         private static final long LIMIT_MS = 5 * 60 * 1000;
         static volatile Watcher s_running;
@@ -673,10 +673,9 @@ public class ControllerCheckActivity extends Activity {
         private final ReplyLog m_log = new ReplyLog();
         private final long m_start = android.os.SystemClock.elapsedRealtime();
         private volatile boolean m_stop = false;
-        private final boolean m_close;
+        private int m_touch_modes = 0;
 
-        Watcher(UsbManager usb, Recorder recorder, boolean close) {
-            m_close = close;
+        Watcher(UsbManager usb, Recorder recorder) {
             m_usb = usb;
             // the last run stays, to compare with
             final int cut = recorder.m_watched.indexOf("\n  earlier run\n");
@@ -690,7 +689,7 @@ public class ControllerCheckActivity extends Activity {
         }
 
         private void publish(boolean save) {
-            final String text = "  started at " + m_started + (m_close ? ", close" : ", once a second") + "\n" + m_log.text() + m_before;
+            final String text = "  started at " + m_started + "\n" + m_log.text() + m_before;
             m_recorder.m_handler.post(() -> {
                 m_recorder.m_watched = text;
                 if (save)
@@ -699,6 +698,11 @@ public class ControllerCheckActivity extends Activity {
         }
         private final String m_started = Recorder.now();
         private final String m_before;
+
+        private void tell(String message) {
+            m_recorder.m_handler.post(() ->
+                Toast.makeText(m_recorder.m_context, message, Toast.LENGTH_LONG).show());
+        }
 
         void finish() {
             m_stop = true;
@@ -742,8 +746,8 @@ public class ControllerCheckActivity extends Activity {
                         m_log.blocked(now);
                         if (blocked_since < 0)
                             blocked_since = now;
-                        final long pause = m_close && now - blocked_since < BURST_MS ? CLOSE_MS : 1000;
-                        if (now - Math.max(borrowed, m_close ? 0 : blocked_since) >= pause) {
+                        final long pause = now - blocked_since < BURST_MS ? CLOSE_MS : 1000;
+                        if (now - borrowed >= pause) {
                             length = peek(device, data, true);
                             borrowed = elapsed();
                         }
@@ -752,7 +756,10 @@ public class ControllerCheckActivity extends Activity {
                         device = null;
                     }
                     else if (length != BLOCKED) {
-                        m_log.reply(elapsed(), data, length);
+                        if (m_log.reply(elapsed(), data, length) && ReplyLog.isTouchMode(data, length)) {
+                            m_touch_modes++;
+                            tell("Touch mode is on. Press A five times, then go back to Controller check");
+                        }
                         // a burst goes on for as long as the part keeps getting used
                         if (elapsed() - borrowed > BURST_MS)
                             blocked_since = -1;
@@ -769,7 +776,8 @@ public class ControllerCheckActivity extends Activity {
                 m_log.note(elapsed(), "stopped: " + e);
             }
             giveBack();
-            m_log.note(elapsed(), "end");
+            m_log.note(elapsed(), "end, touch mode seen " + m_touch_modes + " time(s)");
+            tell(m_touch_modes > 0 ? "This run worked" : "Touch mode never came on, try this run again");
             s_running = null;
             publish(true);
         }
@@ -819,21 +827,14 @@ public class ControllerCheckActivity extends Activity {
             return;
         }
         withController((manager, device) -> {
-            new android.app.AlertDialog.Builder(this)
-                .setTitle("How should it watch?")
-                .setMessage("Both ways only read, and borrow the controller's command part from Razer Cortex for a moment. "
-                    + "Close does it many times a second whenever Cortex sends something, to catch each step. "
-                    + "Virtual Controller may stutter or fail until you reconnect the controller.")
-                .setPositiveButton("Close", (dialog, which) -> startWatch(manager, true))
-                .setNegativeButton("Once a second", (dialog, which) -> startWatch(manager, false))
-                .show();
+            startWatch(manager);
         });
     }
 
-    private void startWatch(UsbManager manager, boolean close) {
+    private void startWatch(UsbManager manager) {
         if (m_reading || Watcher.s_running != null)
             return;
-        Watcher.s_running = new Watcher(manager, m_recorder, close);
+        Watcher.s_running = new Watcher(manager, m_recorder);
         Watcher.s_running.start();
         say("Watching. Now open Razer Cortex");
         refresh();
