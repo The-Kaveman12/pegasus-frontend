@@ -18,15 +18,10 @@
 import QtQuick 2.15
 
 
-// Background of a row in a list, with a ring around the selected one
-Rectangle {
-    property bool highlighted: false
-
+// Background of a row in a list
+RingBox {
     anchors.fill: parent
     anchors.topMargin: vpx(5)
     anchors.bottomMargin: vpx(5)
     radius: Math.min(height / 2, vpx(28))
-    color: global.look.surface
-    border.width: highlighted ? vpx(4) : 0
-    border.color: global.look.accent
 }

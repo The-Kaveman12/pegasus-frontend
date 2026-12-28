@@ -122,8 +122,9 @@ FocusScope {
                 && [mbQuitShutdown, mbQuitSuspend, mbQuitReboot].every(elem => !elem.callable)
 
             Component.onCompleted: {
+                // the first entry, so that a quick press does not quit
                 if (callable)
-                    mbQuickExit.focus = true;
+                    (Internal.meta.allowSettings ? mbSettings : mbHelp).focus = true;
             }
 
             onActivated: requestQuit()

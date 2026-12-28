@@ -15,18 +15,17 @@
 // along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 
+import "../../ui"
 import QtQuick 2.15
 
 
-Rectangle {
+RingBox {
     id: root
 
     property alias url: mUrl.text
     property alias image: mImage.source
 
-    color: mouse.containsMouse ? border.color : "transparent"
-    border.color: global.look.accent
-    border.width: vpx(2)
+    highlighted: mouse.containsMouse
     radius: vpx(20)
 
     width: row.width

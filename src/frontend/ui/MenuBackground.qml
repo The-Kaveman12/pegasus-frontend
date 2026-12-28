@@ -26,8 +26,8 @@ Rectangle {
 
     clip: true
     gradient: Gradient {
-        GradientStop { position: 0.0; color: global.look.bgTop }
-        GradientStop { position: 1.0; color: global.look.bgBottom }
+        GradientStop { position: 0.0; color: global.look.menuTop }
+        GradientStop { position: 1.0; color: global.look.menuBottom }
     }
 
     Repeater {

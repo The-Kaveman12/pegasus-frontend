@@ -27,6 +27,8 @@ QtObject {
     readonly property color accentText: dark ? "#0b1420" : "#ffffff"
     readonly property color bgTop: dark ? "#17263a" : "#ffffff"
     readonly property color bgBottom: dark ? "#0b1420" : "#dce6ee"
+    readonly property color menuTop: dark ? "#17263a" : "#e9eff4"
+    readonly property color menuBottom: dark ? "#0b1420" : "#d3dee7"
     readonly property color text: dark ? "#dbe7f2" : "#4a525c"
     readonly property color faintText: dark ? "#9fb0c2" : "#66707b"
     readonly property color surface: dark ? "#22364c" : "#ffffff"

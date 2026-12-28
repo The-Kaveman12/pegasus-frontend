@@ -7,6 +7,7 @@
         <file>ui/Look.qml</file>
         <file>ui/MenuBackground.qml</file>
         <file>ui/PillButton.qml</file>
+        <file>ui/RingBox.qml</file>
         <file>ui/RowPill.qml</file>
         <file>ui/ScreenFooter.qml</file>
         <file>ui/TitleBubble.qml</file>
