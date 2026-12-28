@@ -26,24 +26,35 @@ FocusScope {
     property bool launching: false
 
     // Sounds: replace the files in the sounds folder to change them
-    SoundEffect {
-        id: moveSound
-        property bool warm: false
-        source: "sounds/move.wav"
-        volume: warm ? root.moveVolume : 0
-        // Android needs a moment to set up its sound players. Doing that silently
-        // at startup keeps the first few moves from being late
-        onStatusChanged: if (status === SoundEffect.Ready && !warmUp.running && !warm) warmUp.start()
-        Component.onCompleted: if (status === SoundEffect.Ready && !warmUp.running) warmUp.start()
+    // One player can not repeat a sound before it has ended, which swallowed
+    // clicks on quick moves. So several players take turns
+    Repeater {
+        id: movePlayers
+        model: root.moveVolume > 0 ? 8 : 0
+        Item {
+            property alias sound: player
+            property bool warm: false
+            SoundEffect {
+                id: player
+                source: "sounds/move.wav"
+                volume: warm ? root.moveVolume : 0
+            }
+            // The first play is slow, so do it silently while the menu opens
+            Timer {
+                interval: 100 + index * 40
+                running: player.status === SoundEffect.Ready && !warm
+                onTriggered: { player.play(); settle.start(); }
+            }
+            Timer { id: settle; interval: 400; onTriggered: warm = true }
+        }
     }
-    Timer {
-        id: warmUp
-        property int step: 0
-        interval: 15
-        repeat: true
-        onTriggered: {
-            if (++step <= 6) moveSound.play();
-            else if (step > 20) { stop(); moveSound.warm = true; }
+    QtObject {
+        id: moveSound
+        property int turn: 0
+        function play() {
+            if (!movePlayers.count) return;
+            turn = (turn + 1) % movePlayers.count;
+            movePlayers.itemAt(turn).sound.play();
         }
     }
     SoundEffect { id: selectSound; source: "sounds/select.wav"; volume: root.selectVolume }
@@ -68,7 +79,7 @@ FocusScope {
     function goTo(pos) {
         if (launching || picker.open || pos === current || pos < 0 || pos >= shown.length) return;
         current = pos;
-        var t0 = Date.now(); moveSound.play(); console.log("TT move", current, "took", Date.now() - t0);
+        var t0 = Date.now(); moveSound.play(); console.log("TT new move", current, "took", Date.now() - t0);
     }
     property bool showArt: false
 

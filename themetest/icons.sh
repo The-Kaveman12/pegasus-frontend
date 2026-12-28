@@ -17,17 +17,19 @@ ENT=KEYCODE_ENTER; PGD=KEYCODE_PAGE_DOWN; R=KEYCODE_DPAD_RIGHT
 
 
 
-seqs(){ # a burst pattern of right/left moves
-  adb shell 'for i in 1 2 3 4 5; do input keyevent 22; sleep 0.8; input keyevent 21; sleep 0.8; done'
-  sleep 2; echo "RES burst from $(adb shell date +%T)"; adb shell 'input keyevent 22 21 22 21 22 21 22 21 22 21 22 21 22 21 22 21 22 21 22 21'; sleep 2; }
-for V in old new; do
-  adb shell am force-stop $PKG; adb push themetest/theme-$V.qml $D/theme.qml >/dev/null
-  [ $V = new ] && adb push themetest/sounds/move-new.wav $D/sounds/move.wav >/dev/null || adb push themetest/sounds/move.wav $D/sounds/move.wav >/dev/null
-  adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 14; adb logcat -c; seqs
-  echo "RES ==== $V"
-  adb shell cat $C/lastrun.log | grep -aE "TT move|theme.qml" | grep -avE "/art/|font.ttf|restoreMode" | cut -c1-170 | sed 's/^/RES /'
-  adb shell dumpsys media.audio_flinger | tr -d '\r' | grep -a -A60 "history (resolution: 50.0" | grep -a "sum(" | cut -c1-200 | sed 's/^/RES pw /'
-  adb logcat -d -v time | grep -aE "AudioTrack.*stop" | tail -32 | cut -c1-190 | sed 's/^/RES log /'
+stat(){ # name, moves expected
+  sleep 2; N=$(adb shell cat $C/lastrun.log | grep -ac "TT $V move"); F=$(adb logcat -d | grep -aE "AudioTrack.*stop\(" | grep -aoE "with [0-9]+ frames" | awk '{s+=$2} END {print s/9600}')
+  echo "RES $V $1: moves $((N-N0)), sounds played $F, slowest $(adb shell cat $C/lastrun.log | grep -a "TT $V move" | tail -n +$((N0+1)) | awk '{print $NF}' | sort -n | tail -1) ms"
+  N0=$N; adb logcat -c; }
+S=0
+for V in old new old new; do
+  S=$((S+1)); adb shell am force-stop $PKG; touch -d "2026-01-0$S" themetest/theme-$V.qml; adb push themetest/theme-$V.qml $D/theme.qml >/dev/null
+  adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 14; adb logcat -c; N0=0
+  adb shell 'for i in 1 2 3 4 5; do input keyevent 22; sleep 0.8; input keyevent 21; sleep 0.8; done'; stat "slow"
+  adb shell 'for i in 1 2 3 4 5 6 7 8 9 10; do input keyevent 22; input keyevent 21; done'; stat "brisk"
+  adb shell 'input keyevent 22 21 22 21 22 21 22 21 22 21 22 21 22 21 22 21 22 21 22 21'; stat "very fast"
+  adb shell cat $C/lastrun.log | grep -aE "theme.qml" | grep -avE "/art/|font.ttf|restoreMode" | cut -c1-170 | sort | uniq -c | head -5 | sed 's/^/RES warn /'
 done
+adb shell cat $C/lastrun.log | grep -aE "TT new move" | tail -45 | cut -c1-60 | uniq -c | head -3 | sed 's/^/RES /'
 kill $MOCK
 true
