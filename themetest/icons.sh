@@ -17,14 +17,22 @@ ENT=KEYCODE_ENTER; PGD=KEYCODE_PAGE_DOWN; R=KEYCODE_DPAD_RIGHT
 
 B=KEYCODE_ESCAPE; DN=KEYCODE_DPAD_DOWN; X=KEYCODE_I; Y=KEYCODE_F
 log(){ adb shell cat $C/lastrun.log | grep -aE "TT |theme.qml" | grep -avE "/art/|font.ttf|restoreMode|TT typed .*[a-z]$" | cut -c1-230 | sed "s/^/RES $1 /"; }
-LT=KEYCODE_PAGE_UP
-k $PGD; sleep 4; k $X; sleep 2; shot "dark keyboard"; k $B; sleep 1; k $Y; sleep 3; shot "dark list"; k $B; sleep 1; k $B; sleep 2
-k 104; sleep 2; shot "L2 key: light"; k $PGD; sleep 4; k $X; sleep 2; shot "light keyboard"; k $B; sleep 1; k $Y; sleep 3; shot "light list"; k $B; sleep 1; k $B; sleep 2
-k 104; sleep 2; shot "L2 key: dark"; log A
-k $R; k $R; k $R; k $R; sleep 2; k $ENT; sleep 2.2; shot "Contacts: launch screen"; sleep 1; shot "later"
-sleep 8; adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 4; shot "back from the game"
-log B; adb shell cat $C/lastrun.log | grep -aic "qml" | sed 's/^/RES qml lines in log: /'
-adb logcat -d | grep -aE "E AndroidRuntime|FATAL" | head -8 | cut -c1-200 | sed 's/^/RES log /'
+python3 themetest/pads.py
+for p in lt-both lt-axis rt-both; do adb push $p.json /data/local/tmp/ >/dev/null; done
+cnt(){ adb shell cat $C/lastrun.log | grep -ac "TT $1"; }
+pl(){ D0=$(cnt dark); P0=$(cnt panel); W0=$(cnt raw); adb shell uinput /data/local/tmp/$1.json 2>&1 | head -3 | sed 's/^/RES uinput /'; sleep 1; echo "RES $V $1 (3 pulls): raw presses $(($(cnt raw)-W0)), theme switched $(($(cnt dark)-D0)), panel opened $(($(cnt panel)-P0))"; }
+for V in old new; do
+  adb shell am force-stop $PKG; [ $V = old ] && touch -d 2026-01-01 themetest/theme-old.qml || touch -d 2026-01-02 themetest/theme-new.qml
+  adb push themetest/theme-$V.qml $D/theme.qml >/dev/null; adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 13
+  pl lt-both; pl lt-axis; pl rt-both; k $B; sleep 1; k $B; sleep 1
+done
+adb shell pm clear nothing >/dev/null 2>&1
+SZ=$(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1); H=${SZ%x*}; W=${SZ#*x}
+shot "after pulls"; tapsw(){ adb shell input tap $((W - H*9/100 - H*34/100)) $((H*935/1000)); sleep 2; }
+tapsw; shot "after a tap"; k $PGD; sleep 4; k $X; sleep 2; shot "keyboard A"; k $PGD; sleep 3; shot "RT saves, panel stays closed"
+k $PGD; sleep 4; k $Y; sleep 3; shot "list A"; k $B; sleep 1; k $B; sleep 2
+tapsw; k $PGD; sleep 4; k $X; sleep 2; shot "keyboard B"; k $B; sleep 1; k $Y; sleep 3; shot "list B"
+log END
 kill $MOCK
 for n in $(seq 1 $T); do convert s$n.png -resize 1000x1000 -quality 70 s$n.jpg; echo "BEGIN i$n"; base64 -w 2000 s$n.jpg; echo END; done
 true

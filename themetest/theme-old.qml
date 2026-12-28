@@ -9,10 +9,42 @@ FocusScope {
     // ---- Customize here ----------------------------------
     property int columns: 6
     property int rows: 3
-    property color accent: "#22b5e8"
-    property color bgTop: "#ffffff"
-    property color bgBottom: "#dce6ee"
-    property color textColor: "#4a525c"
+    property bool startDark: true    // look until the LT button is first used
+    component Look: QtObject {
+        property color accent; property color accentText       // highlight, and text on it
+        property color bgTop; property color bgBottom
+        property color text; property color faintText
+        property color surface                               // tiles, title and bars
+        property color panel; property color dim             // edit panel, and the grid behind it
+        property color well; property color keyOn            // preview box, and Shift when it is on
+        property color stripe; property color bubbleA; property color bubbleB
+        property color shadow; property color line; property color empty
+        property color dot; property color shine
+    }
+    Look {
+        id: light
+        accent: "#22b5e8"; accentText: "#ffffff"
+        bgTop: "#ffffff"; bgBottom: "#dce6ee"
+        text: "#4a525c"; faintText: "#7a838e"
+        surface: "#ffffff"
+        panel: "#f4f8fb"; dim: "#90304050"
+        well: "#e3eaf0"; keyOn: "#bfe6f5"
+        stripe: "#0b5a7896"; bubbleA: "#55ffffff"; bubbleB: "#1422b5e8"
+        shadow: "#1c23405a"; line: "#22000000"; empty: "#14000000"
+        dot: "#33000000"; shine: "#55ffffff"
+    }
+    Look {
+        id: midnight
+        accent: "#3cc3f2"; accentText: "#0b1420"
+        bgTop: "#17263a"; bgBottom: "#0b1420"
+        text: "#dbe7f2"; faintText: "#9fb0c2"
+        surface: "#22364c"
+        panel: "#142133"; dim: "#b0050a12"
+        well: "#0d1826"; keyOn: "#2f5f7c"
+        stripe: "#0996bee6"; bubbleA: "#09ffffff"; bubbleB: "#1222b5e8"
+        shadow: "#59000000"; line: "#1effffff"; empty: "#0cffffff"
+        dot: "#3dffffff"; shine: "#2cffffff"
+    }
     property real circleZoom: 1.29  // how far round icons are enlarged to fill a tile
     property real musicVolume: 0   // menu music, 0 (off) to 1
     property real moveVolume: 0.6    // cursor sound, 0 (off) to 1
@@ -20,13 +52,77 @@ FocusScope {
     property bool showStatus: false  // set to true to troubleshoot missing art
     // ------------------------------------------------------
 
+    // Light or dark, remembered between starts. Colors fade from one to the other
+    property bool dark: startDark
+    property bool ready: false
+    property real night: dark ? 1 : 0
+    Behavior on night { enabled: root.ready; NumberAnimation { duration: 350; easing.type: Easing.InOutQuad } }
+    function mix(a, b) {
+        var n = night;
+        return Qt.rgba(a.r + (b.r - a.r) * n, a.g + (b.g - a.g) * n, a.b + (b.b - a.b) * n, a.a + (b.a - a.a) * n);
+    }
+    function toggleDark() {
+        dark = !dark; console.log("TT dark", dark);
+        api.memory.set("dark", dark);
+        if (moveVolume > 0) moveSound.play();
+    }
+    property color accent: mix(light.accent, midnight.accent)
+    property color accentText: mix(light.accentText, midnight.accentText)
+    property color bgTop: mix(light.bgTop, midnight.bgTop)
+    property color bgBottom: mix(light.bgBottom, midnight.bgBottom)
+    property color textColor: mix(light.text, midnight.text)
+    property color faintText: mix(light.faintText, midnight.faintText)
+    property color surface: mix(light.surface, midnight.surface)
+    property color panelColor: mix(light.panel, midnight.panel)
+    property color dimColor: mix(light.dim, midnight.dim)
+    property color wellColor: mix(light.well, midnight.well)
+    property color keyOnColor: mix(light.keyOn, midnight.keyOn)
+    property color stripeColor: mix(light.stripe, midnight.stripe)
+    property color bubbleA: mix(light.bubbleA, midnight.bubbleA)
+    property color bubbleB: mix(light.bubbleB, midnight.bubbleB)
+    property color shadowColor: mix(light.shadow, midnight.shadow)
+    property color lineColor: mix(light.line, midnight.line)
+    property color emptyColor: mix(light.empty, midnight.empty)
+    property color dotColor: mix(light.dot, midnight.dot)
+    property color shineColor: mix(light.shine, midnight.shine)
+
     // Put a rounded font named font.ttf next to this file to use it
     FontLoader { id: customFont; source: "font.ttf" }
     property string fontName: customFont.status === FontLoader.Ready ? customFont.name : "sans-serif"
     property bool launching: false
 
     // Sounds: replace the files in the sounds folder to change them
-    SoundEffect { id: moveSound; source: "sounds/move.wav"; volume: root.moveVolume }
+    // One player can not repeat a sound before it has ended, which swallowed
+    // clicks on quick moves. So several players take turns
+    Repeater {
+        id: movePlayers
+        model: root.moveVolume > 0 ? 14 : 0
+        Item {
+            property alias sound: player
+            property bool warm: false
+            SoundEffect {
+                id: player
+                source: "sounds/move.wav"
+                volume: warm ? root.moveVolume : 0
+            }
+            // The first play is slow, so do it silently while the menu opens
+            Timer {
+                interval: 100 + index * 30
+                running: player.status === SoundEffect.Ready && !warm
+                onTriggered: { player.play(); settle.start(); }
+            }
+            Timer { id: settle; interval: 400; onTriggered: warm = true }
+        }
+    }
+    QtObject {
+        id: moveSound
+        property int turn: 0
+        function play() {
+            if (!movePlayers.count) return;
+            turn = (turn + 1) % movePlayers.count;
+            movePlayers.itemAt(turn).sound.play();
+        }
+    }
     SoundEffect { id: selectSound; source: "sounds/select.wav"; volume: root.selectVolume }
     // Menu music: fades out when a game starts, and is stopped in the background
     SoundEffect {
@@ -49,7 +145,7 @@ FocusScope {
     function goTo(pos) {
         if (launching || picker.open || pos === current || pos < 0 || pos >= shown.length) return;
         current = pos;
-        var t0 = Date.now(); moveSound.play(); console.log("TT old move at", t0 % 1000000, "took", Date.now() - t0);
+        if (moveVolume > 0) moveSound.play();
     }
     property bool showArt: false
 
@@ -355,6 +451,8 @@ FocusScope {
     }
 
     Component.onCompleted: {
+        if (api.memory.has("dark")) dark = api.memory.get("dark") === true;
+        ready = true;
         zooms = api.memory.get("roundIcons") || {};
         icons = api.memory.get("icons") || {};
         names = api.memory.get("names") || {};
@@ -363,6 +461,22 @@ FocusScope {
         hidden = api.memory.get("hidden") || [];
         current = api.memory.get("current") || 0;
         rebuild();
+    }
+
+    // LT and RT can report many presses in one pull. Only the first one counts
+    property bool pulled: false
+    property double pulledAt: 0
+    function pull() {
+        var quiet = Date.now() - pulledAt; console.log("TT raw press");
+        pulledAt = Date.now();
+        
+        pulled = true;
+        return true;
+    }
+    Keys.onReleased: {
+        if (event.isAutoRepeat || !api.keys.isPageUp(event) && !api.keys.isPageDown(event)) return;
+        pulled = false;
+        pulledAt = Date.now();
     }
 
     focus: true
@@ -375,7 +489,8 @@ FocusScope {
         if (api.keys.isAccept(event)) { event.accepted = true; start(); }
         else if (api.keys.isNextPage(event)) { event.accepted = true; turnPage(1); }
         else if (api.keys.isPrevPage(event)) { event.accepted = true; turnPage(-1); }
-        else if (api.keys.isPageDown(event)) { event.accepted = true; picker.show(); }
+        else if (api.keys.isPageDown(event)) { event.accepted = true; if (pull()) picker.show(); }
+        else if (api.keys.isPageUp(event)) { event.accepted = true; if (pull()) toggleDark(); }
         else if (api.keys.isDetails(event)) { event.accepted = true; toggleHidden(); }
         else if (api.keys.isFilters(event)) {
             event.accepted = true;
@@ -395,7 +510,7 @@ FocusScope {
     // Fine horizontal stripes
     Repeater {
         model: 70
-        Rectangle { width: root.width; height: root.height / 140; y: index * height * 2; color: "#0b5a7896" }
+        Rectangle { width: root.width; height: root.height / 140; y: index * height * 2; color: root.stripeColor }
     }
     // Soft bubbles drifting upward
     Repeater {
@@ -406,7 +521,7 @@ FocusScope {
             height: width
             radius: width / 2
             x: root.width * ((index * 0.37) % 1) - width / 2
-            color: index % 2 ? "#1422b5e8" : "#55ffffff"
+            color: index % 2 ? root.bubbleB : root.bubbleA
             NumberAnimation on y {
                 from: root.height
                 to: -bubble.width
@@ -428,13 +543,13 @@ FocusScope {
         Rectangle {
             width: unit * 2.6; height: width
             rotation: 45
-            color: "white"
+            color: root.surface
             anchors { horizontalCenter: parent.horizontalCenter; verticalCenter: parent.bottom }
         }
         Rectangle {
             anchors.fill: parent
             radius: height / 2
-            color: "white"
+            color: root.surface
         }
         Text {
             id: heading
@@ -539,7 +654,7 @@ FocusScope {
                                     width: parent.width; height: parent.height
                                     y: root.unit * (slot.selected ? 1.8 : 0.8)
                                     radius: width * 0.18
-                                    color: "#1c23405a"
+                                    color: root.shadowColor
                                 }
                                 opacity: entrance * (root.launching && !selected ? 0.45 : 1)
                                 Behavior on opacity { enabled: slot.entrance === 1; NumberAnimation { duration: 200 } }
@@ -609,9 +724,9 @@ FocusScope {
                                 Rectangle {
                                     anchors.fill: parent
                                     radius: width * 0.18
-                                    color: slot.game ? "white" : "#14000000"
+                                    color: slot.game ? root.surface : root.emptyColor
                                     border.width: 1
-                                    border.color: "#22000000"
+                                    border.color: root.lineColor
                                 }
 
                                 // Artwork, clipped to a rounded square
@@ -646,7 +761,7 @@ FocusScope {
                                     anchors { fill: artBox; bottomMargin: artBox.height * 0.55 }
                                     radius: artBox.width * 0.16
                                     gradient: Gradient {
-                                        GradientStop { position: 0; color: "#55ffffff" }
+                                        GradientStop { position: 0; color: root.shineColor }
                                         GradientStop { position: 1; color: "#08ffffff" }
                                     }
                                 }
@@ -711,7 +826,7 @@ FocusScope {
             property real gridWidth: grid.tile * root.columns + grid.spacing * (root.columns - 1)
             property real nudge: 0
             width: unit * 8; height: width; radius: width / 2
-            color: "white"
+            color: root.surface
             anchors.verticalCenter: grid.verticalCenter
             x: root.width / 2 + modelData * (gridWidth / 2 + unit * 7) - width / 2 + modelData * nudge
             visible: modelData < 0 ? root.page > 0 : root.page < root.pages - 1
@@ -744,7 +859,7 @@ FocusScope {
             Rectangle {
                 width: index === root.page ? unit * 4 : unit * 1.6
                 height: unit * 1.6; radius: height / 2
-                color: index === root.page ? root.accent : "#33000000"
+                color: index === root.page ? root.accent : root.dotColor
                 Behavior on width { NumberAnimation { duration: 250; easing.type: Easing.OutBack } }
             }
         }
@@ -756,7 +871,7 @@ FocusScope {
         width: legend.width + unit * 4
         height: unit * 7
         radius: height / 2
-        color: "white"
+        color: root.surface
         Row {
             id: legend
             anchors.centerIn: parent
@@ -795,12 +910,71 @@ FocusScope {
         }
     }
 
+    // Light and dark switch: LT, or a tap
     Rectangle {
+        anchors { right: clockPill.left; rightMargin: unit * 2; verticalCenter: clockPill.verticalCenter }
+        width: switchRow.width + unit * 4
+        height: unit * 7
+        radius: height / 2
+        color: root.surface
+        scale: switchTap.pressed ? 0.92 : 1
+        Row {
+            id: switchRow
+            anchors.centerIn: parent
+            spacing: unit * 1.2
+            Rectangle {
+                width: unit * 7; height: unit * 4.6; radius: height / 2
+                gradient: Gradient {
+                    GradientStop { position: 0; color: Qt.lighter("#6b7683", 1.25) }
+                    GradientStop { position: 1; color: "#6b7683" }
+                }
+                Text {
+                    anchors.centerIn: parent
+                    text: "LT"
+                    color: "white"
+                    font { family: root.fontName; pixelSize: unit * 3; bold: true }
+                }
+            }
+            // A sun that turns into a moon
+            Item {
+                width: unit * 4.6; height: width
+                Repeater {
+                    model: 8
+                    Item {
+                        anchors.fill: parent
+                        rotation: index * 45
+                        opacity: 1 - root.night
+                        Rectangle {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: unit * 0.55; height: unit * 0.9; radius: width / 2
+                            color: root.textColor
+                        }
+                    }
+                }
+                Rectangle {
+                    id: disc
+                    anchors.centerIn: parent
+                    width: unit * (2.3 + 1.7 * root.night); height: width; radius: width / 2
+                    color: root.textColor
+                }
+                Rectangle {
+                    width: disc.width * 0.85; height: width; radius: width / 2
+                    x: disc.x + disc.width * 0.42; y: disc.y - disc.width * 0.12
+                    scale: root.night
+                    color: root.surface
+                }
+            }
+        }
+        MouseArea { id: switchTap; anchors.fill: parent; anchors.margins: -unit; onClicked: root.toggleDark() }
+    }
+
+    Rectangle {
+        id: clockPill
         anchors { right: parent.right; rightMargin: root.edge; bottom: parent.bottom; bottomMargin: unit * 3 }
         width: clock.width + unit * 5
         height: unit * 7
         radius: height / 2
-        color: "white"
+        color: root.surface
         Text {
             id: clock
             anchors.centerIn: parent
@@ -822,7 +996,7 @@ FocusScope {
         wrapMode: Text.Wrap
         color: root.textColor
         font.pixelSize: unit * 2.2
-        text: "v1.13 art: " + root.artState + (root.artReady ? " (ready)" : "")
+        text: "v1.15 art: " + root.artState + (root.artReady ? " (ready)" : "")
     }
 
     // Blocks touches while a game is starting
@@ -832,7 +1006,7 @@ FocusScope {
     Rectangle {
         id: splash
         anchors.fill: parent
-        color: "white"
+        color: root.bgBottom
         z: 10
         opacity: root.showArt ? 1 : 0
         visible: opacity > 0
@@ -1128,7 +1302,7 @@ FocusScope {
         function show() {
             var g = root.gameAt(root.current);
             if (!g || root.launching || open) return;
-            title = g.title;
+            title = g.title; console.log("TT panel opened");
             stock = root.stockIcon(g);
             matches = [];
             open = true;
@@ -1222,7 +1396,7 @@ FocusScope {
                 if (step) { event.accepted = true; keyboard.move(step[0], step[1]); return; }
             }
             var key = k.isCancel(event) || event.key === Qt.Key_Back ? "B" : k.isAccept(event) ? "A"
-                : k.isDetails(event) ? "X" : k.isFilters(event) ? "Y" : typing && k.isPageDown(event) ? "RT"
+                : k.isDetails(event) ? "X" : k.isFilters(event) ? "Y" : typing && k.isPageDown(event) && root.pull() ? "RT"
                 : k.isNextPage(event) ? "RB" : k.isPrevPage(event) ? "LB" : "";
             if (key) { event.accepted = true; if (!event.isAutoRepeat || typing && key === "X") act(key); }
             else if (mode === "art" && (event.key === Qt.Key_Left || event.key === Qt.Key_Right)) {
@@ -1234,7 +1408,7 @@ FocusScope {
                      || event.key === Qt.Key_Left || event.key === Qt.Key_Right) event.accepted = true;
         }
 
-        Rectangle { anchors.fill: parent; color: "#90304050" }
+        Rectangle { anchors.fill: parent; color: root.dimColor }
         MouseArea { anchors.fill: parent; onClicked: picker.close() }
 
         Rectangle {
@@ -1243,7 +1417,7 @@ FocusScope {
             width: Math.min(parent.width - root.edge * 2, unit * 170)
             height: unit * 88
             radius: unit * 5
-            color: "#f4f8fb"
+            color: root.panelColor
             scale: picker.open ? 1 : 0.9
             Behavior on scale { NumberAnimation { duration: 240; easing.type: Easing.OutBack } }
             MouseArea { anchors.fill: parent }   // keeps taps from closing the panel
@@ -1264,13 +1438,13 @@ FocusScope {
                 text: picker.mode === "icon" ? picker.note : picker.mode === "art" ? picker.artNote
                     : "The new name is only used here in Pegasus"
                 elide: Text.ElideRight
-                color: "#7a838e"
+                color: root.faintText
                 font { family: root.fontName; pixelSize: unit * 3 }
             }
             Rectangle {
                 anchors { right: parent.right; top: parent.top; margins: unit * 3 }
                 width: unit * 9; height: width; radius: width / 2
-                color: "white"
+                color: root.surface
                 Text { anchors.centerIn: parent; text: "\u00d7"; color: root.accent; font { pixelSize: unit * 7; bold: true } }
                 MouseArea { anchors.fill: parent; onClicked: picker.close() }
             }
@@ -1282,8 +1456,8 @@ FocusScope {
                 anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: unit * 4; rightMargin: unit * 4; topMargin: unit * 17 }
                 height: unit * 10
                 radius: height / 2
-                color: picker.typing ? root.accent : "#22000000"
-                Rectangle { anchors { fill: parent; margins: unit * 0.6 } radius: height / 2; color: "white" }
+                color: picker.typing ? root.accent : root.lineColor
+                Rectangle { anchors { fill: parent; margins: unit * 0.6 } radius: height / 2; color: root.surface }
                 Item {
                     anchors { fill: parent; leftMargin: unit * 5; rightMargin: unit * 5 }
                     clip: true
@@ -1364,7 +1538,7 @@ FocusScope {
                         width: modelData.span * keyboard.width / 10 - unit * 0.8
                         height: keyboard.height / 6 - unit * 0.8
                         radius: unit * 2
-                        color: selected ? root.accent : modelData.go === "shift" && keyboard.caps ? "#bfe6f5" : "white"
+                        color: selected ? root.accent : modelData.go === "shift" && keyboard.caps ? root.keyOnColor : root.surface
                         scale: keyTap.pressed ? 0.92 : 1
                         Text {
                             anchors.centerIn: parent
@@ -1372,7 +1546,7 @@ FocusScope {
                                 : modelData.go === "shift" ? "Shift" : modelData.go === "space" ? "Space"
                                 : modelData.go === "delete" ? "Delete" : picker.mode === "name" ? "Save" : "Search"
                             textFormat: Text.PlainText
-                            color: parent.selected ? "white" : root.textColor
+                            color: parent.selected ? root.accentText : root.textColor
                             font { family: root.fontName; pixelSize: unit * (modelData.ch ? 4 : 3.2); bold: true }
                         }
                         MouseArea {
@@ -1406,14 +1580,14 @@ FocusScope {
                     Rectangle {
                         anchors { fill: parent; margins: unit * 0.5 }
                         radius: height / 2
-                        color: parent.ListView.isCurrentItem ? root.accent : "white"
+                        color: parent.ListView.isCurrentItem ? root.accent : root.surface
                     }
                     Text {
                         anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: unit * 4; rightMargin: unit * 4 }
                         text: (parent.used ? "\u2713 " : "") + modelData.name + (modelData.year ? "  (" + modelData.year + ")" : "")
                             + (modelData.id ? "" : ": match by name")
                         elide: Text.ElideRight
-                        color: parent.ListView.isCurrentItem ? "white" : root.textColor
+                        color: parent.ListView.isCurrentItem ? root.accentText : root.textColor
                         font { family: root.fontName; pixelSize: unit * 3.4; bold: parent.used }
                     }
                     MouseArea {      // first tap previews, second tap chooses
@@ -1431,7 +1605,7 @@ FocusScope {
                 visible: picker.mode === "art" && !picker.typing
                 anchors { left: results.right; right: parent.right; top: results.top; leftMargin: unit * 3; rightMargin: unit * 4 }
                 height: width * 0.45
-                color: "#e3eaf0"
+                color: root.wellColor
                 clip: true
                 property var art: picker.artList ? picker.artList[picker.artIndex] || null : null
                 Image {
@@ -1456,7 +1630,7 @@ FocusScope {
                     text: !picker.artGame || !picker.artGame.id ? "Uses the game with the same name"
                         : picker.artList && !picker.artList.length ? "This game has no key art"
                         : heroPreview.status === Image.Error ? "This picture did not load" : "Loading\u2026"
-                    color: "#7a838e"
+                    color: root.faintText
                     font { family: root.fontName; pixelSize: unit * 3 }
                 }
                 MouseArea { anchors.fill: parent; onClicked: picker.turnArt(1) }
@@ -1498,7 +1672,7 @@ FocusScope {
                     Rectangle {
                         anchors { fill: parent; margins: unit * 1.2 }
                         radius: width * 0.16
-                        color: "white"
+                        color: root.surface
                         Image {
                             id: preview
                             anchors { fill: parent; margins: parent.width * 0.1; bottomMargin: parent.width * (caption.text ? 0.26 : 0.1) }
