@@ -15,6 +15,7 @@
 // along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 
+import "../../../ui"
 import QtQuick 2.15
 
 
@@ -39,11 +40,11 @@ Item {
     }
 
 
-    Rectangle {
+    RingBox {
         color: root.color
         radius: vpx(24)
-        border.width: root.highlighted ? vpx(4) : 0
-        border.color: global.look.text
+        highlighted: root.highlighted
+        ringColor: global.look.text
         anchors.fill: parent
         opacity: root.highlighted ? 1.0 : 0.7
     }

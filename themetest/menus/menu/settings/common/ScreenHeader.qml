@@ -29,8 +29,8 @@ Item {
     Rectangle {
         anchors.fill: parent
         gradient: Gradient {
-            GradientStop { position: 0.75; color: global.look.bgTop }
-            GradientStop { position: 1; color: Qt.rgba(global.look.bgTop.r, global.look.bgTop.g, global.look.bgTop.b, 0) }
+            GradientStop { position: 0.75; color: global.look.menuTop }
+            GradientStop { position: 1; color: Qt.rgba(global.look.menuTop.r, global.look.menuTop.g, global.look.menuTop.b, 0) }
         }
     }
     TitleBubble {

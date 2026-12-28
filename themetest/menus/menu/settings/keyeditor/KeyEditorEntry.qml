@@ -15,6 +15,7 @@
 // along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 
+import "../../../ui"
 import QtQuick 2.15
 
 
@@ -76,12 +77,10 @@ FocusScope {
         width: parent.width * 0.5 - keyList.spacing
         height: keyList.height + addBtn.height
 
-        Rectangle {
+        RingBox {
             anchors.fill: parent
-            color: global.look.surface
             radius: vpx(18)
-            border.width: (root.focus && root.parentFocus) ? vpx(3) : 0
-            border.color: global.look.accent
+            highlighted: root.focus && root.parentFocus
         }
 
         Text {

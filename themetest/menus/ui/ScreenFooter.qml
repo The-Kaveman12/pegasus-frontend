@@ -30,8 +30,8 @@ Item {
     Rectangle {
         anchors.fill: parent
         gradient: Gradient {
-            GradientStop { position: 0; color: Qt.rgba(global.look.bgBottom.r, global.look.bgBottom.g, global.look.bgBottom.b, 0) }
-            GradientStop { position: 0.35; color: global.look.bgBottom }
+            GradientStop { position: 0; color: Qt.rgba(global.look.menuBottom.r, global.look.menuBottom.g, global.look.menuBottom.b, 0) }
+            GradientStop { position: 0.35; color: global.look.menuBottom }
         }
     }
     ButtonHints {
