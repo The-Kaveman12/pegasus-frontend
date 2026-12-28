@@ -22,7 +22,7 @@ adb shell cat /data/data/$PKG/shared_prefs/controller_check.xml | sed 's/&quot;/
 for n in 1 2 3 4 5 6; do adb shell input keyevent KEYCODE_DPAD_DOWN; done; sleep 1; shot "scrolled with the dpad"
 adb shell am force-stop $PKG; open 0; shot "light, after restart"
 adb shell input keyevent KEYCODE_DPAD_UP; adb shell input keyevent KEYCODE_DPAD_UP; adb shell input keyevent KEYCODE_DPAD_UP; for n in 1 2 3 4 5 6; do adb shell input keyevent KEYCODE_DPAD_UP; done; adb shell input keyevent KEYCODE_ENTER; sleep 1; shot "copied?"
-adb shell input keyevent KEYCODE_BACK; sleep 3; adb shell dumpsys activity services $PKG | grep -c ServiceRecord | sed 's/^/RES services after closing: /'
+adb shell input keyevent KEYCODE_DPAD_RIGHT; adb shell input keyevent KEYCODE_ENTER; sleep 1; shot "read more without usb"; adb shell input keyevent KEYCODE_BACK; sleep 3; adb shell dumpsys activity services $PKG | grep -c ServiceRecord | sed 's/^/RES services after closing: /'
 adb logcat -d | grep -aE "AndroidRuntime|FATAL|ControllerCheck" | head -20 | cut -c1-220 | sed 's/^/RES log /'
 for n in $(seq 1 $T); do convert s$n.png -resize 1000x1000 -quality 70 s$n.jpg; echo "BEGIN i$n"; base64 -w 2000 s$n.jpg; echo END; done
 true
