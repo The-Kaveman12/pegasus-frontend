@@ -77,6 +77,7 @@ public class ControllerCheckActivity extends Activity {
     private Recorder m_recorder;
     private TextView m_verdict;
     private TextView m_details;
+    private Button m_watch_button;
     private boolean m_dark = true;
 
 
@@ -195,6 +196,7 @@ public class ControllerCheckActivity extends Activity {
         boolean m_listening = false;
         boolean m_paused = false;
         String m_formats;
+        String m_watched;
         final List<String> m_replies = new ArrayList<>();
         boolean m_touch_device;
         boolean m_touch_event;
@@ -210,6 +212,7 @@ public class ControllerCheckActivity extends Activity {
             m_context = context;
             m_saved = context.getSharedPreferences("controller_check", MODE_PRIVATE);
             m_formats = m_saved.getString("formats", "");
+            m_watched = m_saved.getString("watched", "");
             m_touch_device = m_saved.getBoolean("touch_device", false);
             m_touch_event = m_saved.getBoolean("touch_event", false);
             try {
@@ -237,6 +240,7 @@ public class ControllerCheckActivity extends Activity {
                 .putString("states", new JSONArray(m_states).toString())
                 .putString("events", events.toString())
                 .putString("formats", m_formats)
+                .putString("watched", m_watched)
                 .putString("replies", new JSONArray(m_replies).toString())
                 .putBoolean("touch_device", m_touch_device)
                 .putBoolean("touch_event", m_touch_event)
@@ -261,9 +265,12 @@ public class ControllerCheckActivity extends Activity {
         }
 
         void clear() {
+            if (Watcher.s_running != null)
+                return; // it would fill the page again
             m_states.clear();
             m_events.clear();
             m_formats = "";
+            m_watched = "";
             m_replies.clear();
             m_touch_device = false;
             m_touch_event = false;
@@ -344,6 +351,8 @@ public class ControllerCheckActivity extends Activity {
                 out.append("  ").append(entry.getKey()).append(": ").append(entry.getValue()).append('\n');
             if (m_events.isEmpty())
                 out.append("  none\n");
+            if (!m_watched.isEmpty())
+                out.append("\nWatched replies:\n").append(m_watched);
             if (!m_replies.isEmpty())
                 out.append("\nLast replies of the controller:\n");
             for (int i = 0; i < m_replies.size(); i++)
@@ -480,10 +489,12 @@ public class ControllerCheckActivity extends Activity {
         title.setSingleLine(true);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        final Button copy = button("Copy report", surface, accent, color, color_on, v -> copyReport());
+        final Button copy = button("Copy", surface, accent, color, color_on, v -> copyReport());
         bar.addView(copy);
-        bar.addView(button("Last reply", surface, accent, color, color_on, v -> withController(false)));
-        bar.addView(button("Read more", surface, accent, color, color_on, v -> withController(true)));
+        m_watch_button = button("Watch", surface, accent, color, color_on, v -> toggleWatch());
+        bar.addView(m_watch_button);
+        bar.addView(button("Last reply", surface, accent, color, color_on, v -> withController(this::readReply)));
+        bar.addView(button("Read more", surface, accent, color, color_on, v -> withController(this::readFormats)));
         bar.addView(button("Start over", surface, accent, color, color_on, v -> m_recorder.clear()));
         bar.addView(button("Close", surface, accent, color, color_on, v -> finish()));
         page.addView(bar);
@@ -503,11 +514,11 @@ public class ControllerCheckActivity extends Activity {
         content.addView(card);
 
         final TextView steps = text(
-            "1. Choose Last reply once and allow access to the controller. Do not unplug it after this.\n"
-            + "2. In Razer Cortex, start a touch game with Virtual Controller on. Press one button you have mapped.\n"
-            + "3. Force stop Razer Cortex, come back here and choose Last reply.\n"
-            + "4. Move that button to another spot on the screen, and repeat steps 2 and 3 a few times.\n"
-            + "5. Choose Copy report.", 15, color);
+            "1. Force stop Razer Cortex. Then choose Watch and Gentle here, and allow access to the controller. Do not unplug it after this.\n"
+            + "2. Open Razer Cortex and start a touch game with Virtual Controller on. Press the buttons you have mapped a few times.\n"
+            + "3. If you can, move a button to another spot in the Razer editor and press it again.\n"
+            + "4. Come back here from the recent apps, and choose Stop. It also stops by itself after 5 minutes.\n"
+            + "5. Choose Copy. If it says that the controller was in use most of the time, repeat this with Thorough.", 15, color);
         steps.setLineSpacing(dp(3), 1);
         steps.setPadding(dp(20), dp(16), dp(20), dp(16));
         content.addView(steps);
@@ -571,6 +582,9 @@ public class ControllerCheckActivity extends Activity {
             m_permission = null;
         }
         if (isFinishing()) {
+            final Watcher running = Watcher.s_running;
+            if (running != null)
+                running.finish();
             stopService(new Intent(this, WatchService.class));
             m_recorder.stop();
         }
@@ -580,6 +594,7 @@ public class ControllerCheckActivity extends Activity {
     private void refresh() {
         m_verdict.setText(m_recorder.verdict());
         m_details.setText(m_recorder.report());
+        m_watch_button.setText(Watcher.s_running != null ? "Stop" : "Watch");
     }
 
     private void copyReport() {
@@ -595,7 +610,7 @@ public class ControllerCheckActivity extends Activity {
     private android.content.BroadcastReceiver m_permission;
     private boolean m_reading = false;
 
-    private UsbDevice findController(UsbManager manager) {
+    private static UsbDevice findController(UsbManager manager) {
         for (UsbDevice device : manager.getDeviceList().values()) {
             if (device.getVendorId() == RAZER)
                 return device;
@@ -607,11 +622,14 @@ public class ControllerCheckActivity extends Activity {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show();
     }
 
-    private boolean m_want_formats;
+    private interface Task {
+        void run(UsbManager manager, UsbDevice device);
+    }
+    private Task m_task;
 
-    // Asks for access first, then reads the formats or the last reply
-    private void withController(boolean formats) {
-        m_want_formats = formats;
+    // Asks for access first, if needed
+    private void withController(Task task) {
+        m_task = task;
         final UsbManager manager = (UsbManager) getSystemService(USB_SERVICE);
         final UsbDevice device = manager != null ? findController(manager) : null;
         if (device == null) {
@@ -619,7 +637,7 @@ public class ControllerCheckActivity extends Activity {
             return;
         }
         if (manager.hasPermission(device)) {
-            read(manager, device);
+            task.run(manager, device);
             return;
         }
         if (m_permission == null) {
@@ -629,7 +647,7 @@ public class ControllerCheckActivity extends Activity {
                     // asks the system again, the content of the message is not trusted
                     final UsbDevice found = findController(manager);
                     if (found != null && manager.hasPermission(found))
-                        read(manager, found);
+                        m_task.run(manager, found);
                     else
                         say("Android did not allow access to the controller");
                 }
@@ -642,15 +660,174 @@ public class ControllerCheckActivity extends Activity {
             this, 0, new Intent(PERMISSION).setPackage(getPackageName()), mutable));
     }
 
-    private void read(UsbManager manager, UsbDevice device) {
-        if (m_want_formats)
-            readFormats(manager, device);
-        else
-            readReply(manager, device);
+    // Checks the last reply over and over, also while another app is in front.
+    // The gentle way looks only while nobody else is using the part for commands.
+    // The thorough way also borrows that part for a moment, once a second, if it
+    // is in use. No command is sent either way.
+    private static class Watcher extends Thread {
+        private static final long LIMIT_MS = 5 * 60 * 1000;
+        static volatile Watcher s_running;
+
+        private final UsbManager m_usb;
+        private final Recorder m_recorder;
+        private final ReplyLog m_log = new ReplyLog();
+        private final long m_start = android.os.SystemClock.elapsedRealtime();
+        private volatile boolean m_stop = false;
+        private final boolean m_thorough;
+
+        Watcher(UsbManager usb, Recorder recorder, boolean thorough) {
+            m_thorough = thorough;
+            m_usb = usb;
+            // the last run stays, to compare with
+            final int cut = recorder.m_watched.indexOf("\n  earlier run\n");
+            final String last = cut < 0 ? recorder.m_watched : recorder.m_watched.substring(0, cut + 1);
+            m_before = last.isEmpty() ? "" : "\n  earlier run\n" + last;
+            m_recorder = recorder;
+        }
+
+        private long elapsed() {
+            return android.os.SystemClock.elapsedRealtime() - m_start;
+        }
+
+        private void publish(boolean save) {
+            final String text = "  started at " + m_started + (m_thorough ? ", thorough" : ", gentle") + "\n" + m_log.text() + m_before;
+            m_recorder.m_handler.post(() -> {
+                m_recorder.m_watched = text;
+                if (save)
+                    m_recorder.save();
+            });
+        }
+        private final String m_started = Recorder.now();
+        private final String m_before;
+
+        void finish() {
+            m_stop = true;
+        }
+
+        @Override
+        public void run() {
+            final byte[] data = new byte[RazerReply.SIZE];
+            long published = 0;
+            long looked = 0;
+            boolean missing = false;
+            try {
+                // Android's own driver holds this part, although it has no use
+                // for it. It gets it back at the end
+                final UsbDevice first = findController(m_usb);
+                if (first != null)
+                    peek(first, data, true);
+
+                while (!m_stop && elapsed() < LIMIT_MS) {
+                    final UsbDevice device = findController(m_usb);
+                    if (device == null || !m_usb.hasPermission(device)) {
+                        if (!missing)
+                            m_log.note(elapsed(), device == null ? "controller gone" : "no access after reconnecting");
+                        missing = true;
+                        sleep(200);
+                    }
+                    else {
+                        missing = false;
+                        int length = peek(device, data, false);
+                        if (length == BLOCKED)
+                            m_log.blocked(elapsed());
+                        if (length == BLOCKED && m_thorough && elapsed() - looked >= 1000)
+                            length = peek(device, data, true);
+                        if (length != BLOCKED) {
+                            looked = elapsed();
+                            m_log.reply(looked, data, length);
+                        }
+                        sleep(2);
+                    }
+                    if (elapsed() - published > 2000) {
+                        published = elapsed();
+                        publish(true);
+                    }
+                }
+            }
+            catch (InterruptedException | RuntimeException e) {
+                m_log.note(elapsed(), "stopped: " + e);
+            }
+            giveBack();
+            m_log.note(elapsed(), "end");
+            s_running = null;
+            publish(true);
+        }
+
+        private static final int BLOCKED = -1000;
+
+        private int peek(UsbDevice device, byte[] data, boolean take) {
+            final UsbInterface part = commandPart(device);
+            final android.hardware.usb.UsbDeviceConnection link = part != null ? m_usb.openDevice(device) : null;
+            if (link == null)
+                return -1;
+            try {
+                return link.claimInterface(part, take) ? getReply(link, part, data) : BLOCKED;
+            }
+            finally {
+                link.close(); // also lets go of the part, so that others can use it
+            }
+        }
+
+        private void giveBack() {
+            final UsbDevice device = findController(m_usb);
+            if (device == null || !m_usb.hasPermission(device))
+                return;
+            final UsbInterface part = commandPart(device);
+            final android.hardware.usb.UsbDeviceConnection link = part != null ? m_usb.openDevice(device) : null;
+            if (link == null)
+                return;
+            if (link.claimInterface(part, false))
+                link.releaseInterface(part);
+            link.close();
+        }
+    }
+
+    private void toggleWatch() {
+        final Watcher running = Watcher.s_running;
+        if (running != null) {
+            running.finish();
+            return;
+        }
+        withController((manager, device) -> {
+            new android.app.AlertDialog.Builder(this)
+                .setTitle("How should it watch?")
+                .setMessage("Gentle looks only while Razer Cortex is not using the controller's command part. "
+                    + "Thorough also borrows that part for a moment, once a second. Virtual Controller may stutter "
+                    + "or stop until you reconnect the controller.")
+                .setPositiveButton("Gentle", (dialog, which) -> startWatch(manager, false))
+                .setNegativeButton("Thorough", (dialog, which) -> startWatch(manager, true))
+                .show();
+        });
+    }
+
+    private void startWatch(UsbManager manager, boolean thorough) {
+        if (m_reading || Watcher.s_running != null)
+            return;
+        Watcher.s_running = new Watcher(manager, m_recorder, thorough);
+        Watcher.s_running.start();
+        say("Watching. Now open Razer Cortex");
+        refresh();
+    }
+
+    private static UsbInterface commandPart(UsbDevice device) {
+        for (int i = 0; i < device.getInterfaceCount(); i++) {
+            final UsbInterface part = device.getInterface(i);
+            if (part.getId() == 3 && part.getInterfaceClass() == UsbConstants.USB_CLASS_HID)
+                return part;
+        }
+        return null;
+    }
+
+    // The standard request for reading a message (GET_REPORT)
+    private static int getReply(android.hardware.usb.UsbDeviceConnection link, UsbInterface part, byte[] data) {
+        final int GET_REPORT = 0x01;
+        final int FEATURE = 0x03;
+        final int CLASS_FROM_INTERFACE = UsbConstants.USB_DIR_IN | UsbConstants.USB_TYPE_CLASS | 0x01;
+        return link.controlTransfer(CLASS_FROM_INTERFACE, GET_REPORT, FEATURE << 8, part.getId(), data, data.length, 1000);
     }
 
     private void readReply(UsbManager manager, UsbDevice device) {
-        if (m_reading)
+        if (m_reading || Watcher.s_running != null)
             return;
         m_reading = true;
         m_recorder.m_paused = true;
@@ -679,17 +856,7 @@ public class ControllerCheckActivity extends Activity {
     // devices keep the answer to the last command there until the next one, and
     // this reads it (GET_REPORT). No command is sent.
     private static String lastReply(UsbManager manager, UsbDevice device) {
-        final int COMMAND_PART = 3;
-        final int GET_REPORT = 0x01;
-        final int FEATURE = 0x03;
-        final int CLASS_FROM_INTERFACE = UsbConstants.USB_DIR_IN | UsbConstants.USB_TYPE_CLASS | 0x01;
-
-        UsbInterface part = null;
-        for (int i = 0; i < device.getInterfaceCount(); i++) {
-            final UsbInterface other = device.getInterface(i);
-            if (other.getId() == COMMAND_PART && other.getInterfaceClass() == UsbConstants.USB_CLASS_HID)
-                part = other;
-        }
+        final UsbInterface part = commandPart(device);
         if (part == null)
             return "this controller has no known command part";
 
@@ -701,8 +868,7 @@ public class ControllerCheckActivity extends Activity {
                 return "in use by another app, force stop Razer Cortex and try again";
             try {
                 final byte[] data = new byte[RazerReply.SIZE];
-                final int length = link.controlTransfer(CLASS_FROM_INTERFACE, GET_REPORT,
-                    FEATURE << 8, part.getId(), data, data.length, 1000);
+                final int length = getReply(link, part, data);
                 return length < 0 ? "no answer" : RazerReply.describe(data, length);
             }
             finally {
@@ -715,7 +881,7 @@ public class ControllerCheckActivity extends Activity {
     }
 
     private void readFormats(UsbManager manager, UsbDevice device) {
-        if (m_reading)
+        if (m_reading || Watcher.s_running != null)
             return;
         m_reading = true;
         m_recorder.m_paused = true; // the controller disappears for a moment
