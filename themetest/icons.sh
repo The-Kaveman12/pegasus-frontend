@@ -19,15 +19,15 @@ ENT=KEYCODE_ENTER; PGD=KEYCODE_PAGE_DOWN; R=KEYCODE_DPAD_RIGHT
 
 seqs(){ # a burst pattern of right/left moves
   adb shell 'for i in 1 2 3 4 5; do input keyevent 22; sleep 0.8; input keyevent 21; sleep 0.8; done'
-  sleep 2; adb shell 'input keyevent 22 21 22 21 22 21 22 21 22 21'; sleep 2; }
+  sleep 2; echo "RES burst from $(adb shell date +%T)"; adb shell 'input keyevent 22 21 22 21 22 21 22 21 22 21 22 21 22 21 22 21 22 21 22 21'; sleep 2; }
 for V in old new; do
   adb shell am force-stop $PKG; adb push themetest/theme-$V.qml $D/theme.qml >/dev/null
   [ $V = new ] && adb push themetest/sounds/move-new.wav $D/sounds/move.wav >/dev/null || adb push themetest/sounds/move.wav $D/sounds/move.wav >/dev/null
   adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 14; adb logcat -c; seqs
   echo "RES ==== $V"
   adb shell cat $C/lastrun.log | grep -aE "TT move|theme.qml" | grep -avE "/art/|font.ttf|restoreMode" | cut -c1-170 | sed 's/^/RES /'
-  adb shell dumpsys media.audio_flinger | tr -d '\r' | grep -a -A60 -iE "power history" | head -90 | cut -c1-200 | sed 's/^/RES pw /'
-  adb logcat -d -v time | grep -aiE "underrun|AudioTrack|OpenSLES|AudioFlinger" | tail -25 | cut -c1-190 | sed 's/^/RES log /'
+  adb shell dumpsys media.audio_flinger | tr -d '\r' | grep -a -A60 "history (resolution: 50.0" | grep -a "sum(" | cut -c1-200 | sed 's/^/RES pw /'
+  adb logcat -d -v time | grep -aE "AudioTrack.*stop" | tail -32 | cut -c1-190 | sed 's/^/RES log /'
 done
 kill $MOCK
 true

@@ -26,22 +26,24 @@ FocusScope {
     property bool launching: false
 
     // Sounds: replace the files in the sounds folder to change them
-    // Several players take turns, so quick moves do not cut each other off
-    Repeater {
-        id: movePlayers
-        model: root.moveVolume > 0 ? 6 : 0
-        Item {
-            property alias sound: player
-            SoundEffect { id: player; source: "sounds/move.wav"; volume: root.moveVolume }
-        }
-    }
-    QtObject {
+    SoundEffect {
         id: moveSound
-        property int turn: 0
-        function play() {
-            if (!movePlayers.count) return;
-            turn = (turn + 1) % movePlayers.count;
-            movePlayers.itemAt(turn).sound.play();
+        property bool warm: false
+        source: "sounds/move.wav"
+        volume: warm ? root.moveVolume : 0
+        // Android needs a moment to set up its sound players. Doing that silently
+        // at startup keeps the first few moves from being late
+        onStatusChanged: if (status === SoundEffect.Ready && !warmUp.running && !warm) warmUp.start()
+        Component.onCompleted: if (status === SoundEffect.Ready && !warmUp.running) warmUp.start()
+    }
+    Timer {
+        id: warmUp
+        property int step: 0
+        interval: 15
+        repeat: true
+        onTriggered: {
+            if (++step <= 6) moveSound.play();
+            else if (step > 20) { stop(); moveSound.warm = true; }
         }
     }
     SoundEffect { id: selectSound; source: "sounds/select.wav"; volume: root.selectVolume }
