@@ -489,9 +489,18 @@ public class ControllerCheckActivity extends Activity {
 
         final ScrollView scroll = new ScrollView(this);
         scroll.setFocusable(true);
+        if (Build.VERSION.SDK_INT >= 26)
+            scroll.setDefaultFocusHighlightEnabled(false);
         scroll.setClipToPadding(false);
         scroll.addView(content);
         page.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        if (Build.VERSION.SDK_INT >= 28) {
+            // Draw into the camera cutout, as the rest of Pegasus does
+            final android.view.WindowManager.LayoutParams params = getWindow().getAttributes();
+            params.layoutInDisplayCutoutMode =
+                android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(params);
+        }
         setContentView(page);
         getWindow().getDecorView().setSystemUiVisibility(
             View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_FULLSCREEN
