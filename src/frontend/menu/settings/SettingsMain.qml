@@ -117,6 +117,13 @@ FocusScope {
             section: "controls"
         },
         SettingsEntry {
+            label: QT_TR_NOOP("Check what the controller reports...")
+            type: SettingsEntry.Type.Button
+            buttonAction: () => Qt.openUrlExternally("pegasus-controller-check://open?dark=" + (global.look.dark ? 1 : 0))
+            section: "controls"
+            enabled: Qt.platform.os === "android"
+        },
+        SettingsEntry {
             label: QT_TR_NOOP("Enable mouse support")
             desc: QT_TR_NOOP("By default the cursor is visible if there are any pointer devices connected.")
             type: SettingsEntry.Type.Bool

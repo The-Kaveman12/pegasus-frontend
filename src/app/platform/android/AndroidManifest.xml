@@ -81,6 +81,28 @@
             </intent-filter>
         </activity>
 
+        <!-- A task and process of its own, so that it can stay open next to a game -->
+        <activity
+            android:name=".ControllerCheckActivity"
+            android:label="Controller check"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="org.pegasus_frontend.android.check"
+            android:process=":check"
+            android:screenOrientation="userLandscape"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboard|keyboardHidden|navigation"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="pegasus-controller-check" />
+            </intent-filter>
+        </activity>
+        <service
+            android:name=".ControllerCheckActivity$WatchService"
+            android:process=":check"
+            android:exported="false" />
+
         <!-- Separate process, so that it stays small and does not load the UI -->
         <service
             android:name=".ControllerButtonService"
@@ -117,6 +139,7 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
