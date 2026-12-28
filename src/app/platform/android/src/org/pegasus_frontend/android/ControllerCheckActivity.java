@@ -514,11 +514,11 @@ public class ControllerCheckActivity extends Activity {
         content.addView(card);
 
         final TextView steps = text(
-            "1. Force stop Razer Cortex. Then choose Watch and Gentle here, and allow access to the controller. Do not unplug it after this.\n"
-            + "2. Open Razer Cortex and start a touch game with Virtual Controller on. Press the buttons you have mapped a few times.\n"
-            + "3. If you can, move a button to another spot in the Razer editor and press it again.\n"
-            + "4. Come back here from the recent apps, and choose Stop. It also stops by itself after 5 minutes.\n"
-            + "5. Choose Copy. If it says that the controller was in use most of the time, repeat this with Thorough.", 15, color);
+            "1. In Razer Cortex, map only the A button of a touch game, in the TOP LEFT corner. Then force stop Cortex.\n"
+            + "2. Choose Watch and Close here. Do not unplug the controller after this.\n"
+            + "3. Start the game from Cortex with Virtual Controller on. Press A five times, and see if the game reacts.\n"
+            + "4. Come back here from the recent apps, and choose Stop.\n"
+            + "5. Repeat all of it with A in the BOTTOM RIGHT corner. Then choose Copy.", 15, color);
         steps.setLineSpacing(dp(3), 1);
         steps.setPadding(dp(20), dp(16), dp(20), dp(16));
         content.addView(steps);
@@ -661,9 +661,9 @@ public class ControllerCheckActivity extends Activity {
     }
 
     // Checks the last reply over and over, also while another app is in front.
-    // The gentle way looks only while nobody else is using the part for commands.
-    // The thorough way also borrows that part for a moment, once a second, if it
-    // is in use. No command is sent either way.
+    // If the part for commands is in use, it is borrowed for a moment: once a
+    // second, or in the close way also many times during the first seconds, as
+    // Razer's app sends its commands in short bursts. No command is sent.
     private static class Watcher extends Thread {
         private static final long LIMIT_MS = 5 * 60 * 1000;
         static volatile Watcher s_running;
@@ -673,10 +673,10 @@ public class ControllerCheckActivity extends Activity {
         private final ReplyLog m_log = new ReplyLog();
         private final long m_start = android.os.SystemClock.elapsedRealtime();
         private volatile boolean m_stop = false;
-        private final boolean m_thorough;
+        private final boolean m_close;
 
-        Watcher(UsbManager usb, Recorder recorder, boolean thorough) {
-            m_thorough = thorough;
+        Watcher(UsbManager usb, Recorder recorder, boolean close) {
+            m_close = close;
             m_usb = usb;
             // the last run stays, to compare with
             final int cut = recorder.m_watched.indexOf("\n  earlier run\n");
@@ -690,7 +690,7 @@ public class ControllerCheckActivity extends Activity {
         }
 
         private void publish(boolean save) {
-            final String text = "  started at " + m_started + (m_thorough ? ", thorough" : ", gentle") + "\n" + m_log.text() + m_before;
+            final String text = "  started at " + m_started + (m_close ? ", close" : ", once a second") + "\n" + m_log.text() + m_before;
             m_recorder.m_handler.post(() -> {
                 m_recorder.m_watched = text;
                 if (save)
@@ -708,8 +708,11 @@ public class ControllerCheckActivity extends Activity {
         public void run() {
             final byte[] data = new byte[RazerReply.SIZE];
             long published = 0;
-            long looked = 0;
+            long found = -1000;
+            long borrowed = 0;
+            long blocked_since = -1;
             boolean missing = false;
+            UsbDevice device = null;
             try {
                 // Android's own driver holds this part, although it has no use
                 // for it. It gets it back at the end
@@ -718,26 +721,44 @@ public class ControllerCheckActivity extends Activity {
                     peek(first, data, true);
 
                 while (!m_stop && elapsed() < LIMIT_MS) {
-                    final UsbDevice device = findController(m_usb);
-                    if (device == null || !m_usb.hasPermission(device)) {
-                        if (!missing)
-                            m_log.note(elapsed(), device == null ? "controller gone" : "no access after reconnecting");
-                        missing = true;
-                        sleep(200);
-                    }
-                    else {
-                        missing = false;
-                        int length = peek(device, data, false);
-                        if (length == BLOCKED)
-                            m_log.blocked(elapsed());
-                        if (length == BLOCKED && m_thorough && elapsed() - looked >= 1000)
-                            length = peek(device, data, true);
-                        if (length != BLOCKED) {
-                            looked = elapsed();
-                            m_log.reply(looked, data, length);
+                    // looking for the controller takes time too, so not every round
+                    if (device == null || elapsed() - found >= 1000) {
+                        found = elapsed();
+                        device = findController(m_usb);
+                        if (device == null || !m_usb.hasPermission(device)) {
+                            if (!missing)
+                                m_log.note(elapsed(), device == null ? "controller gone" : "no access after reconnecting");
+                            missing = true;
+                            device = null;
+                            sleep(200);
+                            continue;
                         }
-                        sleep(2);
+                        missing = false;
                     }
+
+                    int length = peek(device, data, false);
+                    if (length == BLOCKED) {
+                        final long now = elapsed();
+                        m_log.blocked(now);
+                        if (blocked_since < 0)
+                            blocked_since = now;
+                        final long pause = m_close && now - blocked_since < BURST_MS ? CLOSE_MS : 1000;
+                        if (now - Math.max(borrowed, m_close ? 0 : blocked_since) >= pause) {
+                            length = peek(device, data, true);
+                            borrowed = elapsed();
+                        }
+                    }
+                    if (length == GONE) {
+                        device = null;
+                    }
+                    else if (length != BLOCKED) {
+                        m_log.reply(elapsed(), data, length);
+                        // a burst goes on for as long as the part keeps getting used
+                        if (elapsed() - borrowed > BURST_MS)
+                            blocked_since = -1;
+                    }
+                    sleep(4);
+
                     if (elapsed() - published > 2000) {
                         published = elapsed();
                         publish(true);
@@ -754,12 +775,21 @@ public class ControllerCheckActivity extends Activity {
         }
 
         private static final int BLOCKED = -1000;
+        private static final int GONE = -1001;
+        private static final int BURST_MS = 3000;
+        private static final int CLOSE_MS = 25; // leaves most of the time to the other app
 
         private int peek(UsbDevice device, byte[] data, boolean take) {
             final UsbInterface part = commandPart(device);
-            final android.hardware.usb.UsbDeviceConnection link = part != null ? m_usb.openDevice(device) : null;
+            android.hardware.usb.UsbDeviceConnection link = null;
+            try {
+                link = part != null ? m_usb.openDevice(device) : null;
+            }
+            catch (RuntimeException e) {
+                // unplugged in the meantime
+            }
             if (link == null)
-                return -1;
+                return GONE;
             try {
                 return link.claimInterface(part, take) ? getReply(link, part, data) : BLOCKED;
             }
@@ -791,19 +821,19 @@ public class ControllerCheckActivity extends Activity {
         withController((manager, device) -> {
             new android.app.AlertDialog.Builder(this)
                 .setTitle("How should it watch?")
-                .setMessage("Gentle looks only while Razer Cortex is not using the controller's command part. "
-                    + "Thorough also borrows that part for a moment, once a second. Virtual Controller may stutter "
-                    + "or stop until you reconnect the controller.")
-                .setPositiveButton("Gentle", (dialog, which) -> startWatch(manager, false))
-                .setNegativeButton("Thorough", (dialog, which) -> startWatch(manager, true))
+                .setMessage("Both ways only read, and borrow the controller's command part from Razer Cortex for a moment. "
+                    + "Close does it many times a second whenever Cortex sends something, to catch each step. "
+                    + "Virtual Controller may stutter or fail until you reconnect the controller.")
+                .setPositiveButton("Close", (dialog, which) -> startWatch(manager, true))
+                .setNegativeButton("Once a second", (dialog, which) -> startWatch(manager, false))
                 .show();
         });
     }
 
-    private void startWatch(UsbManager manager, boolean thorough) {
+    private void startWatch(UsbManager manager, boolean close) {
         if (m_reading || Watcher.s_running != null)
             return;
-        Watcher.s_running = new Watcher(manager, m_recorder, thorough);
+        Watcher.s_running = new Watcher(manager, m_recorder, close);
         Watcher.s_running.start();
         say("Watching. Now open Razer Cortex");
         refresh();
