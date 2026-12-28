@@ -30,7 +30,7 @@ FocusScope {
     // clicks on quick moves. So several players take turns
     Repeater {
         id: movePlayers
-        model: root.moveVolume > 0 ? 8 : 0
+        model: root.moveVolume > 0 ? 14 : 0
         Item {
             property alias sound: player
             property bool warm: false
@@ -41,7 +41,7 @@ FocusScope {
             }
             // The first play is slow, so do it silently while the menu opens
             Timer {
-                interval: 100 + index * 40
+                interval: 100 + index * 30
                 running: player.status === SoundEffect.Ready && !warm
                 onTriggered: { player.play(); settle.start(); }
             }
@@ -79,7 +79,7 @@ FocusScope {
     function goTo(pos) {
         if (launching || picker.open || pos === current || pos < 0 || pos >= shown.length) return;
         current = pos;
-        var t0 = Date.now(); moveSound.play(); console.log("TT new move", current, "took", Date.now() - t0);
+        var t0 = Date.now(); moveSound.play(); console.log("TT new move at", t0 % 1000000, "took", Date.now() - t0);
     }
     property bool showArt: false
 

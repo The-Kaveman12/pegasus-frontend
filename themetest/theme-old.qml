@@ -49,7 +49,7 @@ FocusScope {
     function goTo(pos) {
         if (launching || picker.open || pos === current || pos < 0 || pos >= shown.length) return;
         current = pos;
-        var t0 = Date.now(); moveSound.play(); console.log("TT old move", current, "took", Date.now() - t0);
+        var t0 = Date.now(); moveSound.play(); console.log("TT old move at", t0 % 1000000, "took", Date.now() - t0);
     }
     property bool showArt: false
 

@@ -20,12 +20,14 @@ ENT=KEYCODE_ENTER; PGD=KEYCODE_PAGE_DOWN; R=KEYCODE_DPAD_RIGHT
 stat(){ # name, moves expected
   sleep 2; N=$(adb shell cat $C/lastrun.log | grep -ac "TT $V move"); F=$(adb logcat -d | grep -aE "AudioTrack.*stop\(" | grep -aoE "with [0-9]+ frames" | awk '{s+=$2} END {print s/9600}')
   echo "RES $V $1: moves $((N-N0)), sounds played $F, slowest $(adb shell cat $C/lastrun.log | grep -a "TT $V move" | tail -n +$((N0+1)) | awk '{print $NF}' | sort -n | tail -1) ms"
+  adb shell cat $C/lastrun.log | grep -a "TT $V move" | tail -n +$((N0+1)) | awk '{t=$(NF-2); if(p) printf "%d ",t-p; p=t} END {print ""}' | sed 's/^/RES      gaps ms: /'
   N0=$N; adb logcat -c; }
 S=0
 for V in old new old new; do
   S=$((S+1)); adb shell am force-stop $PKG; touch -d "2026-01-0$S" themetest/theme-$V.qml; adb push themetest/theme-$V.qml $D/theme.qml >/dev/null
   adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 14; adb logcat -c; N0=0
   adb shell 'for i in 1 2 3 4 5; do input keyevent 22; sleep 0.8; input keyevent 21; sleep 0.8; done'; stat "slow"
+  adb shell 'for i in 1 2 3 4 5 6 7 8 9 10; do input keyevent 22; sleep 0.07; input keyevent 21; sleep 0.07; done'; stat "steady"
   adb shell 'for i in 1 2 3 4 5 6 7 8 9 10; do input keyevent 22; input keyevent 21; done'; stat "brisk"
   adb shell 'input keyevent 22 21 22 21 22 21 22 21 22 21 22 21 22 21 22 21 22 21 22 21'; stat "very fast"
   adb shell cat $C/lastrun.log | grep -aE "theme.qml" | grep -avE "/art/|font.ttf|restoreMode" | cut -c1-170 | sort | uniq -c | head -5 | sed 's/^/RES warn /'
