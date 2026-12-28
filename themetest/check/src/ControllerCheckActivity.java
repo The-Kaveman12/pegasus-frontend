@@ -1,0 +1,578 @@
+// Pegasus Frontend
+// Copyright (C) 2017-2021  Mátyás Mustoha
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <http://www.gnu.org/licenses/>.
+
+
+package org.pegasus_frontend.android;
+
+import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.Service;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
+import android.hardware.input.InputManager;
+import android.hardware.usb.UsbConstants;
+import android.hardware.usb.UsbDevice;
+import android.hardware.usb.UsbEndpoint;
+import android.hardware.usb.UsbInterface;
+import android.hardware.usb.UsbManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import org.json.JSONArray;
+
+
+// Shows what the connected controller reports to Android, and records how that
+// changes while the page is open, also when another app is on the screen. It
+// answers one question: does the controller ever act as a touchscreen? Nothing
+// is sent anywhere, and serial numbers are left out. Opened from the settings
+// through pegasus-controller-check://open?dark=<0 or 1>.
+public class ControllerCheckActivity extends Activity {
+    private static final int RAZER = 0x1532;
+
+    private final Runnable m_refresh = this::refresh;
+    private final Handler m_handler = new Handler(Looper.getMainLooper());
+    private Recorder m_recorder;
+    private TextView m_verdict;
+    private TextView m_details;
+    private boolean m_dark = true;
+
+
+    // ---- What is connected right now ----
+
+    private static String hex(int value) {
+        return String.format(Locale.ROOT, "%04x", value & 0xffff);
+    }
+
+    private static boolean isTouchscreen(InputDevice device) {
+        return device.supportsSource(InputDevice.SOURCE_TOUCHSCREEN);
+    }
+
+    private static boolean isExternal(InputDevice device) {
+        final String name = String.valueOf(device.getName()).toLowerCase(Locale.ROOT);
+        return device.getVendorId() == RAZER || name.contains("razer") || name.contains("kishi")
+            || Build.VERSION.SDK_INT >= 29 && device.isExternal();
+    }
+
+    private static String sourceNames(int sources) {
+        final int[] flags = {
+            InputDevice.SOURCE_KEYBOARD, InputDevice.SOURCE_DPAD, InputDevice.SOURCE_GAMEPAD,
+            InputDevice.SOURCE_JOYSTICK, InputDevice.SOURCE_TOUCHSCREEN, InputDevice.SOURCE_MOUSE,
+            InputDevice.SOURCE_STYLUS, InputDevice.SOURCE_TOUCHPAD, InputDevice.SOURCE_TOUCH_NAVIGATION,
+        };
+        final String[] names = {
+            "keyboard", "dpad", "gamepad", "joystick", "TOUCHSCREEN", "mouse", "stylus", "touchpad", "touch navigation",
+        };
+        final StringBuilder out = new StringBuilder();
+        for (int i = 0; i < flags.length; i++) {
+            if ((sources & flags[i]) == flags[i])
+                out.append(out.length() > 0 ? ", " : "").append(names[i]);
+        }
+        return (out.length() > 0 ? out.toString() : "other") + " (0x" + Integer.toHexString(sources) + ")";
+    }
+
+    private static String describeInputs() {
+        final StringBuilder outside = new StringBuilder();
+        final StringBuilder inside = new StringBuilder();
+        for (int id : InputDevice.getDeviceIds()) {
+            final InputDevice device = InputDevice.getDevice(id);
+            if (device == null)
+                continue;
+            final String title = device.getName() + " [" + hex(device.getVendorId()) + ":" + hex(device.getProductId()) + "]";
+            if (!isExternal(device)) {
+                inside.append("  ").append(title).append(isTouchscreen(device) ? " TOUCHSCREEN" : "").append('\n');
+                continue;
+            }
+            outside.append("  ").append(title).append('\n');
+            outside.append("    acts as: ").append(sourceNames(device.getSources())).append('\n');
+            for (InputDevice.MotionRange range : device.getMotionRanges()) {
+                outside.append("    ").append(MotionEvent.axisToString(range.getAxis()))
+                    .append(' ').append(range.getMin()).append(" to ").append(range.getMax())
+                    .append(" (").append(sourceNames(range.getSource())).append(")\n");
+            }
+        }
+        return "Input devices outside the phone:\n" + (outside.length() > 0 ? outside : "  none\n")
+            + "Built into the phone:\n" + (inside.length() > 0 ? inside : "  none\n");
+    }
+
+    private static String endpointName(UsbEndpoint point) {
+        final String[] types = { "control", "isochronous", "bulk", "interrupt" };
+        return types[point.getType() & 3] + (point.getDirection() == UsbConstants.USB_DIR_IN ? " in " : " out ")
+            + point.getMaxPacketSize();
+    }
+
+    // Reading this list needs no permission and does not disturb the controller
+    private static String describeUsb(Context context) {
+        final StringBuilder out = new StringBuilder("USB:\n");
+        final UsbManager manager = (UsbManager) context.getSystemService(USB_SERVICE);
+        final Map<String, UsbDevice> devices = manager != null ? manager.getDeviceList() : null;
+        if (devices == null || devices.isEmpty())
+            return out + "  nothing connected\n";
+        for (UsbDevice device : devices.values()) {
+            out.append("  ").append(device.getManufacturerName()).append(' ').append(device.getProductName())
+                .append(" [").append(hex(device.getVendorId())).append(':').append(hex(device.getProductId()))
+                .append("] version ").append(device.getVersion()).append('\n');
+            for (int i = 0; i < device.getInterfaceCount(); i++) {
+                final UsbInterface part = device.getInterface(i);
+                out.append("    part ").append(part.getId());
+                if (part.getAlternateSetting() != 0)
+                    out.append('.').append(part.getAlternateSetting());
+                out.append(": class ").append(part.getInterfaceClass())
+                    .append('/').append(part.getInterfaceSubclass())
+                    .append('/').append(part.getInterfaceProtocol());
+                switch (part.getInterfaceClass()) {
+                    case UsbConstants.USB_CLASS_HID: out.append(" HID"); break;
+                    case UsbConstants.USB_CLASS_AUDIO: out.append(" audio"); break;
+                    case UsbConstants.USB_CLASS_VENDOR_SPEC: out.append(" vendor specific"); break;
+                    default: break;
+                }
+                for (int j = 0; j < part.getEndpointCount(); j++)
+                    out.append(", ").append(endpointName(part.getEndpoint(j)));
+                out.append('\n');
+            }
+        }
+        return out.toString();
+    }
+
+
+    // ---- History ----
+
+    // Lives as long as the page is open, and survives a restart of the process
+    private static class Recorder implements InputManager.InputDeviceListener {
+        private static final int MAX_STATES = 12;
+        private static final int MAX_EVENTS = 24;
+        private static Recorder s_instance;
+
+        final Context m_context;
+        final SharedPreferences m_saved;
+        final Handler m_handler = new Handler(Looper.getMainLooper());
+        final List<String> m_states = new ArrayList<>();
+        final Map<String, String> m_events = new LinkedHashMap<>();
+        final Runnable m_snapshot = this::snapshot;
+        boolean m_listening = false;
+        boolean m_touch_device;
+        boolean m_touch_event;
+        Runnable m_on_change;
+
+        static Recorder get(Context context) {
+            if (s_instance == null)
+                s_instance = new Recorder(context.getApplicationContext());
+            return s_instance;
+        }
+
+        private Recorder(Context context) {
+            m_context = context;
+            m_saved = context.getSharedPreferences("controller_check", MODE_PRIVATE);
+            m_touch_device = m_saved.getBoolean("touch_device", false);
+            m_touch_event = m_saved.getBoolean("touch_event", false);
+            try {
+                final JSONArray states = new JSONArray(m_saved.getString("states", "[]"));
+                for (int i = 0; i < states.length(); i++)
+                    m_states.add(states.getString(i));
+                final JSONArray events = new JSONArray(m_saved.getString("events", "[]"));
+                for (int i = 0; i + 1 < events.length(); i += 2)
+                    m_events.put(events.getString(i), events.getString(i + 1));
+            }
+            catch (org.json.JSONException e) {
+                m_states.clear();
+                m_events.clear();
+            }
+        }
+
+        private void save() {
+            final JSONArray events = new JSONArray();
+            for (Map.Entry<String, String> entry : m_events.entrySet())
+                events.put(entry.getKey()).put(entry.getValue());
+            m_saved.edit()
+                .putString("states", new JSONArray(m_states).toString())
+                .putString("events", events.toString())
+                .putBoolean("touch_device", m_touch_device)
+                .putBoolean("touch_event", m_touch_event)
+                .apply();
+            if (m_on_change != null)
+                m_on_change.run();
+        }
+
+        void start() {
+            if (!m_listening) {
+                m_listening = true;
+                ((InputManager) m_context.getSystemService(INPUT_SERVICE)).registerInputDeviceListener(this, m_handler);
+            }
+            snapshot();
+        }
+
+        void stop() {
+            if (m_listening)
+                ((InputManager) m_context.getSystemService(INPUT_SERVICE)).unregisterInputDeviceListener(this);
+            m_listening = false;
+            m_handler.removeCallbacks(m_snapshot);
+        }
+
+        void clear() {
+            m_states.clear();
+            m_events.clear();
+            m_touch_device = false;
+            m_touch_event = false;
+            snapshot();
+            save();
+        }
+
+        static String now() {
+            return new SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(new Date());
+        }
+
+        void snapshot() {
+            for (int id : InputDevice.getDeviceIds()) {
+                final InputDevice device = InputDevice.getDevice(id);
+                if (device != null && isExternal(device) && isTouchscreen(device))
+                    m_touch_device = true;
+            }
+            final String state = describeUsb(m_context) + describeInputs();
+            final String last = m_states.isEmpty() ? "" : m_states.get(m_states.size() - 1);
+            if (last.endsWith("\n" + state))
+                return;
+            if (m_states.size() >= MAX_STATES)
+                m_states.remove(1); // keeps the first one to compare with
+            m_states.add("at " + now() + "\n" + state);
+            save();
+        }
+
+        // One line for each kind of event, with the latest values
+        void event(InputDevice device, int device_id, int source, String kind, String values) {
+            final boolean outside = device != null && isExternal(device);
+            final String name = device != null ? device.getName() + (outside ? "" : " (phone)") : "software, device " + device_id;
+            final String key = name + ", " + sourceNames(source) + ", " + kind;
+            if (outside && (source & InputDevice.SOURCE_TOUCHSCREEN) == InputDevice.SOURCE_TOUCHSCREEN)
+                m_touch_event = true;
+            if (!m_events.containsKey(key) && m_events.size() >= MAX_EVENTS)
+                return;
+            m_events.put(key, values + " at " + now());
+            // sticks send a lot of these
+            m_handler.removeCallbacks(m_save);
+            m_handler.postDelayed(m_save, 250);
+        }
+        private final Runnable m_save = this::save;
+
+        // Several changes tend to come at once
+        private void changed() {
+            snapshot();
+            m_handler.removeCallbacks(m_snapshot);
+            m_handler.postDelayed(m_snapshot, 700);
+        }
+        @Override public void onInputDeviceAdded(int id) { changed(); }
+        @Override public void onInputDeviceRemoved(int id) { changed(); }
+        @Override public void onInputDeviceChanged(int id) { changed(); }
+
+        String verdict() {
+            if (m_touch_event)
+                return "Yes: the controller sent touches, like a touchscreen.";
+            if (m_touch_device)
+                return "Yes: the controller showed up as a touchscreen.";
+            return "Not so far: no touchscreen from the controller yet.";
+        }
+
+        String report() {
+            final StringBuilder out = new StringBuilder("Pegasus controller check\n");
+            out.append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
+                .append(", Android ").append(Build.VERSION.RELEASE).append('\n');
+            out.append(verdict()).append("\n");
+            out.append("\nPresses and touches seen on this page:\n");
+            for (Map.Entry<String, String> entry : m_events.entrySet())
+                out.append("  ").append(entry.getKey()).append(": ").append(entry.getValue()).append('\n');
+            if (m_events.isEmpty())
+                out.append("  none\n");
+            for (int i = m_states.size() - 1; i >= 0; i--)
+                out.append("\n#").append(i + 1).append(' ').append(m_states.get(i));
+            return out.toString();
+        }
+    }
+
+
+    // Android pauses apps in the background. This keeps the recorder awake while
+    // a game is on the screen, and shows a notification for as long as it runs
+    public static class WatchService extends Service {
+        private static final long LIMIT_MS = 30 * 60 * 1000;
+        private final Handler m_handler = new Handler(Looper.getMainLooper());
+
+        @Override
+        public int onStartCommand(Intent intent, int flags, int id) {
+            final Notification.Builder builder;
+            if (Build.VERSION.SDK_INT >= 26) {
+                final NotificationChannel channel = new NotificationChannel(
+                    "controller_check", "Controller check", NotificationManager.IMPORTANCE_LOW);
+                ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(channel);
+                builder = new Notification.Builder(this, channel.getId());
+            }
+            else {
+                builder = new Notification.Builder(this);
+            }
+            final Intent open = new Intent(this, ControllerCheckActivity.class);
+            final int immutable = Build.VERSION.SDK_INT >= 23 ? android.app.PendingIntent.FLAG_IMMUTABLE : 0;
+            startForeground(1, builder
+                .setSmallIcon(android.R.drawable.ic_menu_view)
+                .setContentTitle("Watching the controller")
+                .setContentText("Tap to return to the controller check")
+                .setContentIntent(android.app.PendingIntent.getActivity(this, 0, open, immutable))
+                .build());
+            Recorder.get(this).start();
+            m_handler.removeCallbacksAndMessages(null);
+            m_handler.postDelayed(this::stopSelf, LIMIT_MS);
+            return START_NOT_STICKY;
+        }
+
+        @Override
+        public void onDestroy() {
+            m_handler.removeCallbacksAndMessages(null);
+            Recorder.get(this).stop();
+        }
+
+        @Override
+        public IBinder onBind(Intent intent) {
+            return null;
+        }
+    }
+
+
+    // ---- Page ----
+
+    private int dp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private GradientDrawable box(int color, float radius) {
+        final GradientDrawable shape = new GradientDrawable();
+        shape.setColor(color);
+        shape.setCornerRadius(dp(radius));
+        return shape;
+    }
+
+    private TextView text(String content, float size, int color) {
+        final TextView view = new TextView(this);
+        view.setText(content);
+        view.setTextSize(size);
+        view.setTextColor(color);
+        return view;
+    }
+
+    private Button button(String label, int surface, int accent, int color, int color_on, View.OnClickListener action) {
+        final Button view = new Button(this);
+        final int[] focused = { android.R.attr.state_focused };
+        final int[] pressed = { android.R.attr.state_pressed };
+        final StateListDrawable back = new StateListDrawable();
+        back.addState(pressed, box(accent, 24));
+        back.addState(focused, box(accent, 24));
+        back.addState(new int[0], box(surface, 24));
+        view.setBackground(back);
+        view.setTextColor(new android.content.res.ColorStateList(
+            new int[][] { pressed, focused, {} }, new int[] { color_on, color_on, color }));
+        view.setText(label);
+        view.setTextSize(15);
+        view.setTypeface(Typeface.DEFAULT_BOLD);
+        view.setAllCaps(false);
+        view.setStateListAnimator(null);
+        view.setMinimumWidth(0);
+        view.setMinWidth(0);
+        view.setPadding(dp(20), 0, dp(20), 0);
+        view.setOnClickListener(action);
+        final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48));
+        params.setMarginStart(dp(8));
+        view.setLayoutParams(params);
+        return view;
+    }
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        final Uri asked = getIntent().getData();
+        final SharedPreferences saved = getSharedPreferences("controller_check", MODE_PRIVATE);
+        final String dark = asked != null ? asked.getQueryParameter("dark") : null;
+        if (dark != null)
+            saved.edit().putBoolean("dark", !dark.equals("0")).apply();
+        m_dark = dark != null ? !dark.equals("0") : saved.getBoolean("dark", true);
+
+        // Same colors as ui/Look.qml
+        final int color = Color.parseColor(m_dark ? "#dbe7f2" : "#4a525c");
+        final int faint = Color.parseColor(m_dark ? "#9fb0c2" : "#5b6570");
+        final int surface = Color.parseColor(m_dark ? "#22364c" : "#ffffff");
+        final int accent = Color.parseColor(m_dark ? "#3cc3f2" : "#22b5e8");
+        final int color_on = Color.parseColor(m_dark ? "#0b1420" : "#ffffff");
+        final int top = Color.parseColor(m_dark ? "#17263a" : "#e9eff4");
+        final int bottom = Color.parseColor(m_dark ? "#0b1420" : "#d3dee7");
+
+        final LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { top, bottom }));
+        page.setPadding(dp(48), dp(16), dp(48), 0);
+
+        final LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        final TextView title = text("Controller check", 22, color);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        final Button copy = button("Copy report", surface, accent, color, color_on, v -> copyReport());
+        bar.addView(copy);
+        bar.addView(button("Start over", surface, accent, color, color_on, v -> m_recorder.clear()));
+        bar.addView(button("Close", surface, accent, color, color_on, v -> finish()));
+        page.addView(bar);
+
+        final LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(0, dp(12), 0, dp(24));
+
+        final LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(box(surface, 24));
+        card.setPadding(dp(20), dp(16), dp(20), dp(16));
+        card.addView(text("Does the controller act as a touchscreen?", 14, faint));
+        m_verdict = text("", 18, color);
+        m_verdict.setTypeface(Typeface.DEFAULT_BOLD);
+        card.addView(m_verdict);
+        content.addView(card);
+
+        final TextView steps = text(
+            "1. With Razer's Virtual Controller off, connect the controller and press a few buttons here.\n"
+            + "2. Leave this page open. In Razer Cortex, turn Virtual Controller on and start a touch game. Press some buttons you have mapped.\n"
+            + "3. Come back here from the recent apps, without closing the game. Press the same buttons again.\n"
+            + "4. Choose Copy report.", 15, color);
+        steps.setLineSpacing(dp(3), 1);
+        steps.setPadding(dp(20), dp(16), dp(20), dp(16));
+        content.addView(steps);
+
+        m_details = text("", 12, faint);
+        m_details.setTypeface(Typeface.MONOSPACE);
+        m_details.setPadding(dp(20), dp(4), dp(20), 0);
+        content.addView(m_details);
+
+        final ScrollView scroll = new ScrollView(this);
+        scroll.setFocusable(true);
+        scroll.setClipToPadding(false);
+        scroll.addView(content);
+        page.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        setContentView(page);
+        getWindow().getDecorView().setSystemUiVisibility(
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_FULLSCREEN
+            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        copy.requestFocus();
+
+        m_recorder = Recorder.get(this);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        m_recorder.m_on_change = () -> {
+            m_handler.removeCallbacks(m_refresh);
+            m_handler.post(m_refresh);
+        };
+        m_recorder.start();
+        try {
+            startService(new Intent(this, WatchService.class));
+        }
+        catch (IllegalStateException e) {
+            android.util.Log.w("ControllerCheck", "not watching in the background", e);
+        }
+        refresh();
+    }
+
+    @Override
+    protected void onPause() {
+        m_recorder.m_on_change = null;
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (isFinishing()) {
+            stopService(new Intent(this, WatchService.class));
+            m_recorder.stop();
+        }
+        super.onDestroy();
+    }
+
+    private void refresh() {
+        m_verdict.setText(m_recorder.verdict());
+        m_details.setText(m_recorder.report());
+    }
+
+    private void copyReport() {
+        ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
+            .setPrimaryClip(ClipData.newPlainText("Controller check", m_recorder.report()));
+        Toast.makeText(this, "Report copied", Toast.LENGTH_SHORT).show();
+    }
+
+
+    // ---- Live presses and touches ----
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0
+            && (event.getFlags() & KeyEvent.FLAG_FALLBACK) == 0) {
+            m_recorder.event(event.getDevice(), event.getDeviceId(), event.getSource(), "button",
+                KeyEvent.keyCodeToString(event.getKeyCode()) + " scan " + event.getScanCode());
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    private void logMotion(MotionEvent event, String kind) {
+        m_recorder.event(event.getDevice(), event.getDeviceId(), event.getSource(), kind,
+            event.getPointerCount() + " pointer(s), x " + Math.round(event.getX() * 100) / 100f
+            + ", y " + Math.round(event.getY() * 100) / 100f);
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        logMotion(event, "touch");
+        return super.dispatchTouchEvent(event);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        logMotion(event, "motion");
+        return super.dispatchGenericMotionEvent(event);
+    }
+}
