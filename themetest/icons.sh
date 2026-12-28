@@ -33,5 +33,14 @@ adb shell settings put system accelerometer_rotation 1; sleep 1; adb emu sensor 
 start "auto-rotate on, held landscape"
 adb emu sensor set acceleration -9.8:0:0; sleep 2
 start "auto-rotate on, held the other way"
+shot(){ T=$((T+1)); adb shell screencap -p /data/local/tmp/s.png; adb pull /data/local/tmp/s.png s$T.png >/dev/null; echo "RES shot $T $1"; convert s$T.png -resize 640x640 -quality 60 s$T.jpg; echo "BEGIN i$T"; base64 -w 2000 s$T.jpg; echo END; }
+R=KEYCODE_DPAD_RIGHT; L=KEYCODE_DPAD_LEFT; DN=KEYCODE_DPAD_DOWN; PGD=KEYCODE_PAGE_DOWN; ENT=KEYCODE_ENTER
+sleep 3; k $R; sleep 1; k $PGD; sleep 4; k KEYCODE_F; sleep 4
+k $DN; sleep 2; shot "game without art"; k $DN; sleep 3; shot "first art of 4"
+k KEYCODE_E; sleep 2; shot "RB: second"; k $R; sleep 2; shot "right: third"; k $R; sleep 2; k $R; sleep 2; shot "wrapped to fourth or first"
+k KEYCODE_Q; sleep 1; k KEYCODE_Q; sleep 2; shot "back two"; k $ENT; sleep 4; k $ENT; sleep 2; shot "launch"; sleep 6; adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 4
+k $PGD; sleep 4; k KEYCODE_F; sleep 4; shot "reopened on the picked art"; k KEYCODE_ESCAPE; sleep 1; k KEYCODE_ESCAPE; sleep 1
+adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 12; k $ENT; sleep 2; shot "launch after restart"
+adb shell cat $C/lastrun.log | grep -aE "TT |theme.qml" | grep -avE "/art/|font.ttf|restoreMode|Connection closed" | cut -c1-230 | sed 's/^/RES /'
 kill $MOCK
 true
