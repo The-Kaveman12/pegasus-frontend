@@ -23,11 +23,15 @@
 
 #ifdef Q_OS_ANDROID
 #include "platform/AndroidAppIconProvider.h"
+
+#include <QTimer>
+#include <QtAndroidExtras/QtAndroid>
 #endif
 
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQmlNetworkAccessManagerFactory>
+#include <QQuickWindow>
 #include <QWindow>
 
 
@@ -73,6 +77,26 @@ void FrontendLayer::rebuild()
     m_engine->rootContext()->setContextProperty(QStringLiteral("Api"), m_api_public);
     m_engine->rootContext()->setContextProperty(QStringLiteral("Internal"), m_api_private);
     m_engine->load(QUrl(QStringLiteral("qrc:/frontend/main.qml")));
+
+#ifdef Q_OS_ANDROID
+    // The Android splash screen covers the window until there is something to
+    // show, otherwise the still empty (black) surface would be visible
+    static bool splash_visible = true;
+    const auto hide_splash = [](){
+        if (splash_visible) {
+            splash_visible = false;
+            QtAndroid::hideSplashScreen(150);
+        }
+    };
+    const auto root_objects = m_engine->rootObjects();
+    auto* const window = root_objects.isEmpty()
+        ? nullptr
+        : qobject_cast<QQuickWindow*>(root_objects.first());
+    if (window)
+        connect(window, &QQuickWindow::frameSwapped, this, hide_splash, Qt::QueuedConnection);
+    // Never leave the splash screen on, even if no frame is reported
+    QTimer::singleShot(window ? 5000 : 0, this, hide_splash);
+#endif
 
     emit rebuildComplete();
 }

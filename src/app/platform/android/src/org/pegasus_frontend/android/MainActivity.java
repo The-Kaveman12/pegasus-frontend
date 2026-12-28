@@ -55,17 +55,41 @@ public class MainActivity extends org.qtproject.qt5.android.bindings.QtActivity 
     private static int m_icon_density;
 
 
+    // Qt switches to a theme with a title bar, which would flash up at startup
+    @Override
+    public void setTheme(int id) {
+        super.setTheme(R.style.PegasusMain);
+    }
+
+
+    // The window gets its final look before it is first shown, so that nothing
+    // moves or changes color while the app is loading
+    @Override
+    public void onCreate(android.os.Bundle state) {
+        final android.view.WindowManager.LayoutParams params = getWindow().getAttributes();
+        // Draw into the camera cutout instead of leaving a black bar
+        if (Build.VERSION.SDK_INT >= 28)
+            params.layoutInDisplayCutoutMode =
+                android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        // No spinning when the phone was in portrait before
+        params.rotationAnimation = android.view.WindowManager.LayoutParams.ROTATION_ANIMATION_JUMPCUT;
+        getWindow().setAttributes(params);
+
+        super.onCreate(state);
+
+        getWindow().getDecorView().setSystemUiVisibility(
+            android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            | android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+            | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            | android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
+            | android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+    }
+
+
     @Override
     protected void onStart() {
         super.onStart();
-
-        // Draw into the camera cutout instead of leaving a black bar
-        if (android.os.Build.VERSION.SDK_INT >= 28) {
-            android.view.WindowManager.LayoutParams params = getWindow().getAttributes();
-            params.layoutInDisplayCutoutMode =
-                android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-            getWindow().setAttributes(params);
-        }
         m_self = this;
         m_pm = getPackageManager();
 
