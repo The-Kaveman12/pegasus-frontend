@@ -77,7 +77,6 @@ public class ControllerCheckActivity extends Activity {
     private Recorder m_recorder;
     private TextView m_verdict;
     private TextView m_details;
-    private Button m_watch_button;
     private boolean m_dark = true;
 
 
@@ -196,7 +195,7 @@ public class ControllerCheckActivity extends Activity {
         boolean m_listening = false;
         boolean m_paused = false;
         String m_test;
-        String m_watched;
+        String m_scan;
         final List<String> m_layouts = new ArrayList<>();
         boolean m_touch_device;
         boolean m_touch_event;
@@ -212,7 +211,7 @@ public class ControllerCheckActivity extends Activity {
             m_context = context;
             m_saved = context.getSharedPreferences("controller_check", MODE_PRIVATE);
             m_test = m_saved.getString("test", "");
-            m_watched = m_saved.getString("watched", "");
+            m_scan = m_saved.getString("scan", "");
             m_touch_device = m_saved.getBoolean("touch_device", false);
             m_touch_event = m_saved.getBoolean("touch_event", false);
             try {
@@ -240,7 +239,7 @@ public class ControllerCheckActivity extends Activity {
                 .putString("states", new JSONArray(m_states).toString())
                 .putString("events", events.toString())
                 .putString("test", m_test)
-                .putString("watched", m_watched)
+                .putString("scan", m_scan)
                 .putString("layouts", new JSONArray(m_layouts).toString())
                 .putBoolean("touch_device", m_touch_device)
                 .putBoolean("touch_event", m_touch_event)
@@ -265,12 +264,10 @@ public class ControllerCheckActivity extends Activity {
         }
 
         void clear() {
-            if (Watcher.s_running != null)
-                return; // it would fill the page again
             m_states.clear();
             m_events.clear();
             m_test = "";
-            m_watched = "";
+            m_scan = "";
             m_layouts.clear();
             m_touch_device = false;
             m_touch_event = false;
@@ -353,8 +350,8 @@ public class ControllerCheckActivity extends Activity {
                 out.append("  none\n");
             if (!m_test.isEmpty())
                 out.append("\nTouch test:\n").append(m_test);
-            if (!m_watched.isEmpty())
-                out.append("\nWatched replies:\n").append(m_watched);
+            if (!m_scan.isEmpty())
+                out.append("\nScan:\n").append(m_scan);
             if (!m_layouts.isEmpty())
                 out.append("\nButton settings stored in the controller:\n");
             for (int i = 0; i < m_layouts.size(); i++)
@@ -492,10 +489,9 @@ public class ControllerCheckActivity extends Activity {
         bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         final Button copy = button("Copy", surface, accent, color, color_on, v -> copyReport());
         bar.addView(copy);
-        m_watch_button = button("Watch", surface, accent, color, color_on, v -> toggleWatch());
-        bar.addView(m_watch_button);
+        bar.addView(button("Find sticks", surface, accent, color, color_on, v -> runScan(() -> new FakePart(this))));
         bar.addView(button("Layout", surface, accent, color, color_on, v -> withController(this::readLayout)));
-        bar.addView(button("Touch test", surface, accent, color, color_on, v -> beginTouchTest(() -> new FakePart(this), false, null)));
+        bar.addView(button("Test", surface, accent, color, color_on, v -> beginTouchTest(() -> new FakePart(this), false, null)));
         bar.addView(button("Move A", surface, accent, color, color_on, v -> chooseSpot(() -> new FakePart(this))));
         bar.addView(button("Clear", surface, accent, color, color_on, v -> m_recorder.clear()));
         bar.addView(button("Close", surface, accent, color, color_on, v -> finish()));
@@ -518,9 +514,9 @@ public class ControllerCheckActivity extends Activity {
         final TextView steps = text(
             "1. In Razer Cortex, map A and both sticks of a touch game. Start it with Virtual Controller on and check that they work.\n"
             + "2. Force stop Cortex. Do not unplug the controller.\n"
-            + "3. Come back here and choose Layout. Wait for the message that it is saved.\n"
-            + "4. Choose Move A, and tap a place with your finger. Then press A on the controller a few times.\n"
-            + "5. Choose Stop with your finger. Wait for the message that A is back in its old place, then choose Copy.", 15, color);
+            + "3. Come back here and choose Find sticks. Wait for the message that the scan is saved.\n"
+            + "4. Choose Test. Move the left stick once, then the right stick once, then press A. Choose Stop with your finger.\n"
+            + "5. Choose Copy.", 15, color);
         steps.setLineSpacing(dp(3), 1);
         steps.setPadding(dp(20), dp(16), dp(20), dp(16));
         content.addView(steps);
@@ -589,9 +585,6 @@ public class ControllerCheckActivity extends Activity {
             m_permission = null;
         }
         if (isFinishing()) {
-            final Watcher running = Watcher.s_running;
-            if (running != null)
-                running.finish();
             stopService(new Intent(this, WatchService.class));
             m_recorder.stop();
         }
@@ -601,7 +594,6 @@ public class ControllerCheckActivity extends Activity {
     private void refresh() {
         m_verdict.setText(m_recorder.verdict());
         m_details.setText(m_recorder.report());
-        m_watch_button.setText(Watcher.s_running != null ? "Stop" : "Watch");
     }
 
     private void copyReport() {
@@ -667,186 +659,6 @@ public class ControllerCheckActivity extends Activity {
             this, 0, new Intent(PERMISSION).setPackage(getPackageName()), mutable));
     }
 
-    // Checks the last reply over and over, also while another app is in front.
-    // If the part for commands is in use, it is borrowed for a moment: many times
-    // during the first seconds, as Razer's app sends its commands in short
-    // bursts, and then once a second. No command is sent.
-    private static class Watcher extends Thread {
-        private static final long LIMIT_MS = 5 * 60 * 1000;
-        static volatile Watcher s_running;
-
-        private final UsbManager m_usb;
-        private final Recorder m_recorder;
-        private final ReplyLog m_log = new ReplyLog();
-        private final long m_start = android.os.SystemClock.elapsedRealtime();
-        private volatile boolean m_stop = false;
-        private int m_touch_modes = 0;
-
-        Watcher(UsbManager usb, Recorder recorder) {
-            m_usb = usb;
-            // the last run stays, to compare with
-            final int cut = recorder.m_watched.indexOf("\n  earlier run\n");
-            final String last = cut < 0 ? recorder.m_watched : recorder.m_watched.substring(0, cut + 1);
-            m_before = last.isEmpty() ? "" : "\n  earlier run\n" + last;
-            m_recorder = recorder;
-        }
-
-        private long elapsed() {
-            return android.os.SystemClock.elapsedRealtime() - m_start;
-        }
-
-        private void publish(boolean save) {
-            final String text = "  started at " + m_started + "\n" + m_log.text() + m_before;
-            m_recorder.m_handler.post(() -> {
-                m_recorder.m_watched = text;
-                if (save)
-                    m_recorder.save();
-            });
-        }
-        private final String m_started = Recorder.now();
-        private final String m_before;
-
-        private void tell(String message) {
-            m_recorder.m_handler.post(() ->
-                Toast.makeText(m_recorder.m_context, message, Toast.LENGTH_LONG).show());
-        }
-
-        void finish() {
-            m_stop = true;
-        }
-
-        @Override
-        public void run() {
-            final byte[] data = new byte[RazerReply.SIZE];
-            long published = 0;
-            long found = -1000;
-            long borrowed = 0;
-            long blocked_since = -1;
-            boolean missing = false;
-            UsbDevice device = null;
-            try {
-                // Android's own driver holds this part, although it has no use
-                // for it. It gets it back at the end
-                final UsbDevice first = findController(m_usb);
-                if (first != null)
-                    peek(first, data, true);
-
-                while (!m_stop && elapsed() < LIMIT_MS) {
-                    // looking for the controller takes time too, so not every round
-                    if (device == null || elapsed() - found >= 1000) {
-                        found = elapsed();
-                        device = findController(m_usb);
-                        if (device == null || !m_usb.hasPermission(device)) {
-                            if (!missing)
-                                m_log.note(elapsed(), device == null ? "controller gone" : "no access after reconnecting");
-                            missing = true;
-                            device = null;
-                            sleep(200);
-                            continue;
-                        }
-                        missing = false;
-                    }
-
-                    int length = peek(device, data, false);
-                    if (length == BLOCKED) {
-                        final long now = elapsed();
-                        m_log.blocked(now);
-                        if (blocked_since < 0)
-                            blocked_since = now;
-                        final long pause = now - blocked_since < BURST_MS ? CLOSE_MS : 1000;
-                        if (now - borrowed >= pause) {
-                            length = peek(device, data, true);
-                            borrowed = elapsed();
-                        }
-                    }
-                    if (length == GONE) {
-                        device = null;
-                    }
-                    else if (length != BLOCKED) {
-                        if (m_log.reply(elapsed(), data, length) && ReplyLog.isTouchMode(data, length)) {
-                            m_touch_modes++;
-                            tell("Touch mode is on. Press A five times, then go back to Controller check");
-                        }
-                        // a burst goes on for as long as the part keeps getting used
-                        if (elapsed() - borrowed > BURST_MS)
-                            blocked_since = -1;
-                    }
-                    sleep(4);
-
-                    if (elapsed() - published > 2000) {
-                        published = elapsed();
-                        publish(true);
-                    }
-                }
-            }
-            catch (InterruptedException | RuntimeException e) {
-                m_log.note(elapsed(), "stopped: " + e);
-            }
-            giveBack();
-            m_log.note(elapsed(), "end, touch mode seen " + m_touch_modes + " time(s)");
-            tell(m_touch_modes > 0 ? "This run worked" : "Touch mode never came on, try this run again");
-            s_running = null;
-            publish(true);
-        }
-
-        private static final int BLOCKED = -1000;
-        private static final int GONE = -1001;
-        private static final int BURST_MS = 3000;
-        private static final int CLOSE_MS = 25; // leaves most of the time to the other app
-
-        private int peek(UsbDevice device, byte[] data, boolean take) {
-            final UsbInterface part = commandPart(device);
-            android.hardware.usb.UsbDeviceConnection link = null;
-            try {
-                link = part != null ? m_usb.openDevice(device) : null;
-            }
-            catch (RuntimeException e) {
-                // unplugged in the meantime
-            }
-            if (link == null)
-                return GONE;
-            try {
-                return link.claimInterface(part, take) ? getReply(link, part, data) : BLOCKED;
-            }
-            finally {
-                link.close(); // also lets go of the part, so that others can use it
-            }
-        }
-
-        private void giveBack() {
-            final UsbDevice device = findController(m_usb);
-            if (device == null || !m_usb.hasPermission(device))
-                return;
-            final UsbInterface part = commandPart(device);
-            final android.hardware.usb.UsbDeviceConnection link = part != null ? m_usb.openDevice(device) : null;
-            if (link == null)
-                return;
-            if (link.claimInterface(part, false))
-                link.releaseInterface(part);
-            link.close();
-        }
-    }
-
-    private void toggleWatch() {
-        final Watcher running = Watcher.s_running;
-        if (running != null) {
-            running.finish();
-            return;
-        }
-        withController((manager, device) -> {
-            startWatch(manager);
-        });
-    }
-
-    private void startWatch(UsbManager manager) {
-        if (m_reading || Watcher.s_running != null || TouchTest.s_running != null)
-            return;
-        Watcher.s_running = new Watcher(manager, m_recorder);
-        Watcher.s_running.start();
-        say("Watching. Now open Razer Cortex");
-        refresh();
-    }
-
     private static UsbInterface commandPart(UsbDevice device) {
         for (int i = 0; i < device.getInterfaceCount(); i++) {
             final UsbInterface part = device.getInterface(i);
@@ -865,7 +677,7 @@ public class ControllerCheckActivity extends Activity {
     }
 
     private void readLayout(UsbManager manager, UsbDevice device) {
-        if (m_reading || Watcher.s_running != null || TouchTest.s_running != null)
+        if (m_reading || TouchTest.s_running != null)
             return;
         m_reading = true;
         m_recorder.m_paused = true;
@@ -936,6 +748,56 @@ public class ControllerCheckActivity extends Activity {
             m_link.releaseInterface(m_part);
             m_link.close();
         }
+    }
+
+    private void findSticks(UsbManager manager, UsbDevice device) {
+        runScan(() -> new CommandPart(manager, device));
+    }
+
+    private void runScan(TouchTest.Opener opener) {
+        if (m_reading || TouchTest.s_running != null || m_pad != null)
+            return;
+        m_reading = true;
+        m_recorder.m_paused = true;
+        say("Looking, this can take a minute. Do not unplug the controller");
+        new Thread(() -> {
+            String result;
+            boolean ok = false;
+            try {
+                final RazerTalk.Channel channel = opener.open();
+                try {
+                    final Map<String, String> last = new LinkedHashMap<>();
+                    final org.json.JSONObject saved = new org.json.JSONObject(m_recorder.m_saved.getString("scan_answers", "{}"));
+                    for (java.util.Iterator<String> i = saved.keys(); i.hasNext();) {
+                        final String key = i.next();
+                        last.put(key, saved.getString(key));
+                    }
+                    final RazerScan scan = new RazerScan(channel);
+                    scan.run();
+                    ok = scan.complete;
+                    result = scan.report(last);
+                    if (ok)
+                        m_recorder.m_saved.edit().putString("scan_answers", new org.json.JSONObject(scan.found).toString()).apply();
+                }
+                finally {
+                    TouchTest.close(channel);
+                }
+            }
+            catch (InterruptedException | java.io.IOException | org.json.JSONException | RuntimeException e) {
+                result = "    could not scan: " + e.getMessage() + "\n";
+            }
+            final String text = "  at " + Recorder.now() + "\n" + result;
+            final boolean complete = ok;
+            m_handler.post(() -> {
+                m_reading = false;
+                m_recorder.m_paused = false;
+                m_recorder.m_scan = text;
+                m_recorder.save();
+                m_recorder.snapshot();
+                Toast.makeText(m_recorder.m_context, complete ? "Scan saved" : "The scan stopped early, the report says why",
+                    Toast.LENGTH_LONG).show();
+            });
+        }).start();
     }
 
     private static String storedLayout(UsbManager manager, UsbDevice device) throws InterruptedException {
@@ -1237,7 +1099,7 @@ public class ControllerCheckActivity extends Activity {
     }
 
     private void chooseSpot(TouchTest.Opener opener) {
-        if (m_reading || Watcher.s_running != null || TouchTest.s_running != null || m_pad != null)
+        if (m_reading || TouchTest.s_running != null || m_pad != null)
             return;
         m_pad = m_new_pad.get();
         m_pad.m_text.setText("Tap the place where A should go.\nThis is only for the test, the old place comes back after it.");
@@ -1275,7 +1137,7 @@ public class ControllerCheckActivity extends Activity {
     }
 
     private void beginTouchTest(TouchTest.Opener opener, boolean only_back, byte[] setting) {
-        if (m_reading || Watcher.s_running != null || TouchTest.s_running != null)
+        if (m_reading || TouchTest.s_running != null)
             return;
         if (!only_back && m_pad == null) {
             m_pad = m_new_pad.get();
