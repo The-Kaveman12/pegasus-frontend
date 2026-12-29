@@ -269,7 +269,7 @@ public class ControllerCheckActivity extends Activity {
             m_test = "";
             m_scan = "";
             m_layouts.clear();
-            m_saved.edit().remove("stick_answers").apply();
+            m_saved.edit().remove("right_stick_answers").apply();
             m_touch_device = false;
             m_touch_event = false;
             snapshot();
@@ -516,7 +516,7 @@ public class ControllerCheckActivity extends Activity {
             "1. Choose Clear. Unplug the controller and connect it again. In Razer Cortex, map A and both sticks of a touch game.\n"
             + "2. Start it with Virtual Controller on, check that A and both sticks work, then force stop Cortex.\n"
             + "3. Come back here and choose Find sticks. A message tells you when it is done, close it with OK.\n"
-            + "4. In Cortex, drag both sticks to other places. Start the game again, then force stop Cortex.\n"
+            + "4. In Cortex, drag only the right stick to another place. Start the game again, then force stop Cortex.\n"
             + "5. Choose Find sticks again. After the message, choose Copy.", 15, color);
         steps.setLineSpacing(dp(3), 1);
         steps.setPadding(dp(20), dp(16), dp(20), dp(16));
@@ -760,7 +760,7 @@ public class ControllerCheckActivity extends Activity {
             return;
         m_reading = true;
         m_recorder.m_paused = true;
-        say("Looking, this can take a minute. Do not unplug the controller");
+        say("Looking, this can take a few minutes. Do not unplug the controller");
         new Thread(() -> {
             String result;
             String told = null;
@@ -768,7 +768,7 @@ public class ControllerCheckActivity extends Activity {
                 final RazerTalk.Channel channel = opener.open();
                 try {
                     final Map<String, String> last = new LinkedHashMap<>();
-                    final org.json.JSONObject saved = new org.json.JSONObject(m_recorder.m_saved.getString("stick_answers", "{}"));
+                    final org.json.JSONObject saved = new org.json.JSONObject(m_recorder.m_saved.getString("right_stick_answers", "{}"));
                     for (java.util.Iterator<String> i = saved.keys(); i.hasNext();) {
                         final String key = i.next();
                         last.put(key, saved.getString(key));
@@ -779,11 +779,11 @@ public class ControllerCheckActivity extends Activity {
                     if (scan.problem != null)
                         told = "The scan stopped early: " + scan.problem + ".\n\nChoose Copy and send the report. Then unplug the controller and connect it again.";
                     else if (last.isEmpty())
-                        told = "The first scan is saved.\n\nNow drag both sticks to other places in Cortex, start the game again, force stop Cortex, and choose Find sticks again.";
+                        told = "The first scan is saved.\n\nNow drag only the right stick to another place in Cortex, start the game again, force stop Cortex, and choose Find sticks again.";
                     else
                         told = "The second scan is saved, with " + scan.changes(last).size() + " differences.\n\nNow choose Copy.";
                     if (scan.problem == null)
-                        m_recorder.m_saved.edit().putString("stick_answers", new org.json.JSONObject(scan.found).toString()).apply();
+                        m_recorder.m_saved.edit().putString("right_stick_answers", new org.json.JSONObject(scan.found).toString()).apply();
                 }
                 finally {
                     TouchTest.close(channel);
