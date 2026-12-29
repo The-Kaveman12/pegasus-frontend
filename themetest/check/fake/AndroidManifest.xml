@@ -1,5 +1,0 @@
-<?xml version="1.0"?>
-<manifest package="com.razer.bianca" xmlns:android="http://schemas.android.com/apk/res/android" android:versionCode="1" android:versionName="1">
-<uses-sdk android:minSdkVersion="21" android:targetSdkVersion="29" />
-<application android:label="Stand-in, tests only"><activity android:name=".Main" android:exported="true" android:screenOrientation="userLandscape" android:configChanges="orientation|screenSize" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
-<intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity></application></manifest>

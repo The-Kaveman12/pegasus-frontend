@@ -14,18 +14,12 @@ adb shell settings put system user_rotation 1; adb shell settings put system acc
 K(){ for x in "$@"; do adb shell input keyevent $x; done; }; E=KEYCODE_ENTER; RT=KEYCODE_DPAD_RIGHT
 prefs(){ echo "RES $1 $(adb shell cat /data/data/$PKG/shared_prefs/controller_check.xml | grep -oE 'touch_test_pending" value="[a-z]*"|(old|new)_setting">[0-9a-f]*' | tr '\n' ' ') | controller: $(adb shell cat /data/data/$PKG/shared_prefs/fake.xml | grep -oE '>[0-9a-f]{20}|value="[0-9]"' | tr '\n' ' ')"; }
 SZ=$(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1); H=${SZ%x*}; W=${SZ#*x}; tap(){ adb shell input tap $((W*$1/1000)) $((H*$2/1000)); }
-( cd fake; mkdir -p out; javac -nowarn -source 8 -target 8 -classpath $PL -d out Main.java 2>&1 | grep -v warning | sed 's/^/RES fjavac /'; $BT/d8 --lib $PL --min-api 21 --output . $(find out -name '*.class') 2>&1 | sed 's/^/RES fd8 /'
-$BT/aapt2 link -o u.apk -I $PL --manifest AndroidManifest.xml 2>&1 | sed 's/^/RES faapt /'; zip -q u.apk classes.dex; $BT/zipalign -f 4 u.apk a.apk; $BT/apksigner sign --ks ../k --ks-pass pass:android a.apk; adb install -r -g a.apk | sed 's/^/RES install /' )
-adb logcat -c; open 1; adb unroot; sleep 4; adb wait-for-device; sleep 6; K KEYCODE_HOME
-echo "RES id $(adb shell id | cut -c1-60)"; adb shell getevent -lp | grep -E "add device|name:|MT_POSITION_[XY]|VOLUMEDOWN" | head -3 | sed 's/^/RES ev /'
-adb push tap.json /data/local/tmp/ >/dev/null; (adb shell uinput /data/local/tmp/tap.json >/dev/null 2>&1 &); sleep 2; adb shell mkdir -p /data/local/tmp/kishi; adb push kishi-catch.bat /data/local/tmp/kishi/ >/dev/null
-adb shell "cd /data/local/tmp/kishi && sed '1,/^:SCRIPT/d' kishi-catch.bat | tr -d '\r' > catch.sh && KISHI=virtio MAX=32 sh /data/local/tmp/kishi/catch.sh" | sed 's/^/RES start /'
-L(){ adb shell cat /data/local/tmp/kishi/log.txt; }
-for w in $(seq 1 60); do L | grep -q "say: Now start" && break; sleep 0.5; done; sleep 1; shot "toast"; sleep 30; shot "thanks"
-adb logcat -d -s FakeCortex | head -4 | cut -c1-150 | sed 's/^/RES touch /'
-sleep 25; for v in "1 114 1" "0 0 0" "1 114 0" "0 0 0"; do adb shell su 0 sendevent /dev/input/event1 $v; done; for w in $(seq 1 12); do sleep 5; L | grep -qE "^[0-9]+ end" && break; done; sleep 2; shot "end"
-L | cut -c1-170 | sed 's/^/RES log /'
-adb root; sleep 4; adb wait-for-device; adb shell cat /data/data/$PKG/shared_prefs/controller_check.xml | grep -A60 'name="caught"' | sed 's/&#10;/\n/g' | head -4 | cut -c1-150 | sed 's/^/RES t /'
+fake(){ echo "RES $1 pending $(adb shell cat /data/data/$PKG/shared_prefs/controller_check.xml | grep -oE 'touch_test_pending" value="[a-z]*"|(old|new)_setting">[0-9a-f]*' | tr '\n' ' ') | stick $(adb shell cat /data/data/$PKG/shared_prefs/fake.xml | grep -oE '"stick">[0-9a-f]*|"p" value="[0-9]"' | tr '\n' ' ')"; }
+adb logcat -c; open 1; shot "page"; MS="400 100"
+tap $MS; sleep 2; shot "choose"; tap 800 300; sleep 3; shot "checking"; for w in $(seq 1 20); do sleep 1; adb shell cat /data/data/$PKG/shared_prefs/fake.xml | grep -q '"p" value="3"' && break; done; sleep 1; fake "during:"
+adb shell uinput /data/local/tmp/touch.json & sleep 5; shot "moved"; wait $!; tap 500 640; sleep 3; shot "ended"; fake "after:"; K KEYCODE_BACK; sleep 1
+adb shell cat /data/data/$PKG/shared_prefs/controller_check.xml | grep -A40 'name="test"' | sed 's/&#10;/\n/g' | grep -B40 -m1 '</string>' | cut -c1-190 | sed 's/^/RES t /'
+tap $MS; sleep 2; tap 300 300; for w in $(seq 1 20); do sleep 1; adb shell cat /data/data/$PKG/shared_prefs/fake.xml | grep -q '"p" value="3"' && break; done; sleep 1; fake "second:"; adb shell am force-stop $PKG; sleep 1; fake "killed:"; open 1; sleep 4; fake "reopened:"
 adb logcat -d | grep -aE "FATAL|E AndroidRuntime" | head -20 | cut -c1-200 | sed 's/^/RES log /'
 for n in $(seq 1 $T); do convert s$n.png -resize 1000x1000 -quality 70 s$n.jpg; echo "BEGIN i$n"; base64 -w 2000 s$n.jpg; echo END; done
 true

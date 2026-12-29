@@ -35,9 +35,11 @@ final class RazerTalk {
     private static final int WRITE_BUTTON = 0x020c;
     private static final int READ_PROFILE = 0x0584;
     private static final int USE_PROFILE = 0x0504;
-    static final int READ_LIST = 0x0284;
-    static final int READ_PAGE = 0x028a;
-    static final int READ_OTHER_PAGE = 0x028e;
+    private static final int READ_PAGE = 0x028a;
+    // Seen to give the settings of a stick. The one for writing follows from
+    // it, as it does for the buttons (8c and 0c) and the profiles (84 and 04)
+    private static final int READ_STICK = 0x0c89;
+    private static final int WRITE_STICK = 0x0c09;
     private static final int TRIES = 15;
     // Razer's own software waits this long. With less, some controllers stop
     // answering for a while
@@ -46,6 +48,10 @@ final class RazerTalk {
     // The one button that can be written: A, in the touch profile
     static final int BUTTON_A = 0x20;
     static final int SETTING_SIZE = 10;
+    // The one stick that can be written, in the touch profile
+    static final int LEFT_STICK = 1;
+    static final int RIGHT_STICK = 2;
+    static final int STICK_SIZE = 17;
     static final int MAX_X = 2048; // of the phone held upright
     static final int MAX_Y = 4096;
 
@@ -77,46 +83,49 @@ final class RazerTalk {
         return message(READ_BUTTON, 10, profile, button);
     }
 
+    static byte[] readStick(int stick) {
+        return message(READ_STICK, STICK_SIZE, TOUCH_PROFILE, stick);
+    }
+
+    // Nine records, starting with the given one
+    static byte[] readPage(int first) {
+        return message(READ_PAGE, 80, TOUCH_PROFILE, first);
+    }
+
+    // The same stick setting, at another place
+    static byte[] stickAt(byte[] setting, int x, int y) {
+        final byte[] out = setting.clone();
+        out[5] = (byte) (x >> 8);
+        out[6] = (byte) x;
+        out[7] = (byte) (y >> 8);
+        out[8] = (byte) y;
+        return out;
+    }
+
     // A setting is: profile, button, layer, type, size, x (2), y (2), 250
     static byte[] touchSetting(int x, int y) {
         return new byte[] { TOUCH_PROFILE, BUTTON_A, 0, 0x13, 5,
             (byte) (x >> 8), (byte) x, (byte) (y >> 8), (byte) y, (byte) 0xfa };
     }
 
-    static byte[] writeButton(byte[] setting) {
-        final int[] values = new int[SETTING_SIZE];
-        for (int i = 0; i < SETTING_SIZE; i++)
+    // The message that writes the setting of A or of the left stick
+    static byte[] writeSetting(byte[] setting) {
+        final int[] values = new int[setting.length];
+        for (int i = 0; i < setting.length; i++)
             values[i] = setting[i];
-        return message(WRITE_BUTTON, SETTING_SIZE, values);
+        return message(setting.length == STICK_SIZE ? WRITE_STICK : WRITE_BUTTON, setting.length, values);
     }
 
-    // Only a touch (13) or an unused touch (00) for A in the touch profile
+    // Only for A or the left stick in the touch profile: a touch (13), and for A
+    // also an unused touch (00). The size (5 or 12) counts what comes after it
     static boolean isWritable(byte[] s) {
-        return s.length == SETTING_SIZE && s[0] == TOUCH_PROFILE && s[1] == BUTTON_A && s[2] == 0
-            && (s[3] == 0x13 || s[3] == 0) && s[4] == 5
+        final boolean stick = s.length == STICK_SIZE;
+        return (stick || s.length == SETTING_SIZE) && s[0] == TOUCH_PROFILE
+            && s[1] == (stick ? LEFT_STICK : BUTTON_A) && s[2] == 0
+            && (s[3] == 0x13 || s[3] == 0 && !stick) && s[4] == s.length - 5
             && ((s[5] & 0xff) << 8 | s[6] & 0xff) <= MAX_X
             && ((s[7] & 0xff) << 8 | s[8] & 0xff) <= MAX_Y
             && (s[9] & 0xff) == 0xfa;
-    }
-
-    static byte[] scanQuestion(int command, int size, int profile, int second, int third) {
-        return message(command, size, profile, second, third);
-    }
-
-    // Only the questions that this controller is known to answer. Do not try
-    // unknown ones, even if they only read: some commands of these controllers
-    // are said to reset them or turn them off
-    private static boolean isScanQuestion(byte[] m) {
-        final int command = command(m);
-        if ((command != READ_LIST && command != READ_PAGE && command != READ_OTHER_PAGE) || m[5] != 80)
-            return false;
-        if (m[8] < 1 || m[8] > 3)
-            return false;
-        for (int i = 11; i < 88; i++) {
-            if (m[i] != 0)
-                return false;
-        }
-        return true;
     }
 
     static byte[] readProfile() {
@@ -135,8 +144,6 @@ final class RazerTalk {
             if (m[i] != 0)
                 return false;
         }
-        if (isScanQuestion(m))
-            return true;
         final int size, used;
         switch (command(m)) {
             case READ_BUTTON:
@@ -145,11 +152,23 @@ final class RazerTalk {
                 size = 10;
                 used = 2;
                 break;
-            case WRITE_BUTTON:
-                if (!isWritable(java.util.Arrays.copyOfRange(m, 8, 8 + SETTING_SIZE)))
+            case READ_STICK:
+                if (m[8] != TOUCH_PROFILE || m[9] != LEFT_STICK && m[9] != RIGHT_STICK)
                     return false;
-                size = SETTING_SIZE;
-                used = SETTING_SIZE;
+                size = STICK_SIZE;
+                used = 2;
+                break;
+            case READ_PAGE:
+                if (m[8] != TOUCH_PROFILE || m[9] < 0 || m[9] > 19)
+                    return false;
+                size = 80;
+                used = 2;
+                break;
+            case WRITE_BUTTON:
+            case WRITE_STICK:
+                size = used = command(m) == WRITE_STICK ? STICK_SIZE : SETTING_SIZE;
+                if (!isWritable(java.util.Arrays.copyOfRange(m, 8, 8 + size)))
+                    return false;
                 break;
             case READ_PROFILE:
                 size = 1;
@@ -195,38 +214,26 @@ final class RazerTalk {
         return false;
     }
 
-    // For questions with an unknown answer. If it does not repeat the first two
-    // values, it could still be the answer to the question before, so it has to
-    // be there for a while
-    static boolean askLoosely(Channel channel, byte[] message, byte[] data) throws InterruptedException {
-        if (!isAllowed(message))
-            throw new IllegalStateException("this command is not allowed");
-        channel.pause(REST);
-        if (channel.send(message) < 0)
-            return false;
-        for (int i = 0; i < TRIES; i++) {
-            channel.pause(i < 6 ? 5 : 15);
-            if (channel.receive(data) != RazerReply.SIZE || (data[0] & 0xff) < 2 || command(data) != command(message))
-                continue;
-            if (i >= 7 || data[8] == message[8] && data[9] == message[9] && data[5] == message[5])
-                return true;
-        }
-        return false;
+    // The setting of A (size 10) or the left stick (size 17) in the touch
+    // profile, or null
+    static byte[] currentSetting(Channel channel, int size) throws InterruptedException {
+        final byte[] data = new byte[RazerReply.SIZE];
+        final byte[] question = size == STICK_SIZE ? readStick(LEFT_STICK) : readButton(TOUCH_PROFILE, BUTTON_A);
+        if (!ask(channel, question, 2, data) || data[0] != 2)
+            return null;
+        return java.util.Arrays.copyOfRange(data, 8, 8 + size);
     }
 
-    // The setting of A in the touch profile, or null
-    static byte[] currentSetting(Channel channel) throws InterruptedException {
+    // The status of the answer (2 is good), or 0 if there was none
+    static int send(Channel channel, byte[] setting) throws InterruptedException {
         final byte[] data = new byte[RazerReply.SIZE];
-        if (!ask(channel, readButton(TOUCH_PROFILE, BUTTON_A), 2, data) || data[0] != 2)
-            return null;
-        return java.util.Arrays.copyOfRange(data, 8, 8 + SETTING_SIZE);
+        return ask(channel, writeSetting(setting), 2, data) ? data[0] & 0xff : 0;
     }
 
     // Writes the setting and reads it again
     static boolean write(Channel channel, byte[] setting) throws InterruptedException {
-        final byte[] data = new byte[RazerReply.SIZE];
-        return ask(channel, writeButton(setting), 2, data) && data[0] == 2
-            && java.util.Arrays.equals(setting, currentSetting(channel));
+        return send(channel, setting) == 2
+            && java.util.Arrays.equals(setting, currentSetting(channel, setting.length));
     }
 
     // The number of the profile in use, or -1
