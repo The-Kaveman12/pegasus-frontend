@@ -15,7 +15,7 @@ K(){ for x in "$@"; do adb shell input keyevent $x; done; }; E=KEYCODE_ENTER; RT
 prefs(){ echo "RES $1 $(adb shell cat /data/data/$PKG/shared_prefs/controller_check.xml | grep -oE 'touch_test_pending" value="[a-z]*"|(old|new)_setting">[0-9a-f]*' | tr '\n' ' ') | controller: $(adb shell cat /data/data/$PKG/shared_prefs/fake.xml | grep -oE '>[0-9a-f]{20}|value="[0-9]"' | tr '\n' ' ')"; }
 SZ=$(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1); H=${SZ%x*}; W=${SZ#*x}; tap(){ adb shell input tap $((W*$1/1000)) $((H*$2/1000)); }
 adb logcat -c; open 1; shot "page"
-tap 420 100; sleep 45; shot "scan"; tap 420 100; sleep 1; K KEYCODE_HOME; sleep 40; open 1
+tap 420 100; sleep 25; shot "scan"; K KEYCODE_BACK; sleep 1; tap 420 100; sleep 25; shot "scan 2"; K KEYCODE_BACK; sleep 1; tap 420 100; sleep 1; K KEYCODE_HOME; sleep 25; open 1
 adb shell cat /data/data/$PKG/shared_prefs/controller_check.xml | grep -A60 'name="scan"' | sed 's/&#10;/\n/g' | grep -B60 -m1 '</string>' | cut -c1-180 | sed 's/^/RES t /'
 tap 590 100; sleep 2; shot "test"; tap 500 600; sleep 1; tap 700 100; sleep 1; tap 648 500; sleep 2; prefs "move:"; tap 500 600; sleep 2; prefs "end:"
 adb logcat -d | grep -aE "FATAL|E AndroidRuntime" | head -20 | cut -c1-200 | sed 's/^/RES log /'
