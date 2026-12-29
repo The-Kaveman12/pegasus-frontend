@@ -22,7 +22,9 @@ import java.util.Locale;
 
 // Asks the controller what each of its controls is set to in the touch profile
 final class RazerLayout {
-    private static final int LAST_BUTTON = 0xff;
+    // All others were seen to be refused
+    private static final int FIRST_BUTTON = 0x10;
+    private static final int LAST_BUTTON = 0x3b;
     private static final int MAX_SILENT = 5;
 
     private RazerLayout() {}
@@ -47,7 +49,7 @@ final class RazerLayout {
             final int profile = RazerTalk.TOUCH_PROFILE;
             int found = 0, refused = 0, missing = 0;
             final StringBuilder lines = new StringBuilder();
-            for (int button = 0; button <= LAST_BUTTON; button++) {
+            for (int button = FIRST_BUTTON; button <= LAST_BUTTON; button++) {
                 if (!RazerTalk.ask(channel, RazerTalk.readButton(profile, button), 2, data)) {
                     missing++;
                     if (++silent >= MAX_SILENT) {
@@ -68,6 +70,38 @@ final class RazerLayout {
             }
             out.append("  profile ").append(profile).append(": ").append(found).append(" buttons, ")
                 .append(refused).append(" refused, ").append(missing).append(" without answer\n").append(lines);
+        }
+        for (int stick = RazerTalk.LEFT_STICK; stick <= RazerTalk.RIGHT_STICK; stick++) {
+            final String name = stick == RazerTalk.LEFT_STICK ? "left stick" : "right stick";
+            final boolean ok = RazerTalk.ask(channel, RazerTalk.readStick(stick), 2, data) && data[0] == 2;
+            out.append("    ").append(name).append(':').append(ok ? values(data) : " no answer").append('\n');
+            for (int id : RazerTalk.STICK_VALUES) {
+                final boolean good = RazerTalk.ask(channel, RazerTalk.readStickValue(id, stick), 2, data) && data[0] == 2;
+                out.append("    ").append(name).append(' ').append(Integer.toHexString(id)).append(':')
+                    .append(good ? values(data) : " no answer").append('\n');
+            }
+        }
+        return out.toString();
+    }
+
+    // The lines that are different, both the old and the new one
+    static String changes(String before, String after) {
+        final java.util.List<String> old = java.util.Arrays.asList(before.split("\n"));
+        final java.util.List<String> now = java.util.Arrays.asList(after.split("\n"));
+        final StringBuilder out = new StringBuilder();
+        for (String line : now) {
+            final int name = line.indexOf(':');
+            if (!line.startsWith("    ") || name < 0 || old.contains(line))
+                continue;
+            out.append(line).append("  (before");
+            boolean found = false;
+            for (String other : old) {
+                if (other.startsWith(line.substring(0, name + 1))) {
+                    out.append(other.substring(name + 1));
+                    found = true;
+                }
+            }
+            out.append(found ? ")" : " unknown)").append('\n');
         }
         return out.toString();
     }
