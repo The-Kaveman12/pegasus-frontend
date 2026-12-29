@@ -24,7 +24,7 @@ L(){ adb shell cat /data/local/tmp/kishi/log.txt; }
 for w in $(seq 1 60); do L | grep -q "say: Now start" && break; sleep 0.5; done; sleep 1; shot "toast"; sleep 30; shot "thanks"
 adb logcat -d -s FakeCortex | head -4 | cut -c1-150 | sed 's/^/RES touch /'
 sleep 12; adb shell cmd statusbar expand-notifications; sleep 2; shot "notes"; adb shell cmd statusbar collapse; for w in $(seq 1 12); do sleep 5; L | grep -qE "^[0-9]+ end" && break; done; sleep 2; shot "end"
-adb shell ps -ef | grep -E 'shell' | grep -vE 'ps -ef|adbd' | tail -12 | cut -c1-150 | sed 's/^/RES ps /'; L | grep -A400 'say: Thank' | grep -vE '^\+ (now|\[ [0-9]+ -lt|:$|typeset t=|NOW=)' | cut -c1-200 | tail -60 | sed 's/^/RES log /'
+adb shell ps -ef | grep -E 'shell' | grep -vE 'ps -ef|adbd' | tail -12 | cut -c1-150 | sed 's/^/RES ps /'; adb shell "grep -vE \"typeset 't=| -lt |^\+ :|^\+ now|NOW=\" /data/local/tmp/kishi/log.txt" | grep -A150 'say: Thank' | cut -c1-210 | head -70 | sed 's/^/RES log /'; adb logcat -d | grep -aE 'Killing|lowmemorykiller|Force stopping|force-stop' | tail -8 | cut -c1-180 | sed 's/^/RES kill /'
 adb root; sleep 4; adb wait-for-device; adb shell cat /data/data/$PKG/shared_prefs/controller_check.xml | grep -A60 'name="caught"' | sed 's/&#10;/\n/g' | head -4 | cut -c1-150 | sed 's/^/RES t /'
 adb logcat -d | grep -aE "FATAL|E AndroidRuntime" | head -20 | cut -c1-200 | sed 's/^/RES log /'
 for n in $(seq 1 $T); do convert s$n.png -resize 1000x1000 -quality 70 s$n.jpg; echo "BEGIN i$n"; base64 -w 2000 s$n.jpg; echo END; done
