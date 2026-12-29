@@ -23,7 +23,7 @@ adb shell "cd /data/local/tmp/kishi && sed '1,/^:SCRIPT/d' kishi-catch.bat | tr 
 L(){ adb shell cat /data/local/tmp/kishi/log.txt; }
 for w in $(seq 1 60); do L | grep -q "say: Now start" && break; sleep 0.5; done; sleep 1; shot "toast"; sleep 30; shot "thanks"
 adb logcat -d -s FakeCortex | head -4 | cut -c1-150 | sed 's/^/RES touch /'
-for w in $(seq 1 110); do sleep 5; L | grep -qE "^[0-9]+ end" && break; done; sleep 2; shot "end"
+sleep 25; for v in "1 114 1" "0 0 0" "1 114 0" "0 0 0"; do adb shell su 0 sendevent /dev/input/event1 $v; done; for w in $(seq 1 12); do sleep 5; L | grep -qE "^[0-9]+ end" && break; done; sleep 2; shot "end"
 L | cut -c1-170 | sed 's/^/RES log /'
 adb root; sleep 4; adb wait-for-device; adb shell cat /data/data/$PKG/shared_prefs/controller_check.xml | grep -A60 'name="caught"' | sed 's/&#10;/\n/g' | head -4 | cut -c1-150 | sed 's/^/RES t /'
 adb logcat -d | grep -aE "FATAL|E AndroidRuntime" | head -20 | cut -c1-200 | sed 's/^/RES log /'
