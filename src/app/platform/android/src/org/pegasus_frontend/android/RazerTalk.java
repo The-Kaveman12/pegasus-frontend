@@ -45,10 +45,11 @@ final class RazerTalk {
     // answering for a while
     private static final int REST = 30;
 
-    // The one button that can be written: A, in the touch profile
-    static final int BUTTON_A = 0x20;
+    // The buttons of the touch profile that can be touches. The other two, 2b and
+    // 32, stay normal buttons there, so those are left alone
+    static final int[] BUTTONS = { 0x20, 0x21, 0x22, 0x23, 0x30, 0x31, 0x26, 0x27, 0x28, 0x29,
+        0x2c, 0x2d, 0x2e, 0x2f, 0x2a, 0x3b, 0x10, 0x11 };
     static final int SETTING_SIZE = 10;
-    // The one stick that can be written, in the touch profile
     static final int LEFT_STICK = 1;
     static final int RIGHT_STICK = 2;
     static final int STICK_SIZE = 17;
@@ -92,23 +93,26 @@ final class RazerTalk {
         return message(READ_PAGE, 80, TOUCH_PROFILE, first);
     }
 
-    // The same stick setting, at another place
-    static byte[] stickAt(byte[] setting, int x, int y) {
-        final byte[] out = setting.clone();
-        out[5] = (byte) (x >> 8);
-        out[6] = (byte) x;
-        out[7] = (byte) (y >> 8);
-        out[8] = (byte) y;
-        return out;
+    // Profile, stick, layer, type, size, x (2), y (2), 250, how far it reaches in
+    // x (2) and y (2), and 2 for a camera that starts again at the edge
+    static byte[] stickSetting(int stick, int x, int y, int reach_x, int reach_y, boolean camera) {
+        return new byte[] { TOUCH_PROFILE, (byte) stick, 0, 0x13, 12,
+            (byte) (x >> 8), (byte) x, (byte) (y >> 8), (byte) y, (byte) 0xfa,
+            (byte) (reach_x >> 8), (byte) reach_x, (byte) (reach_y >> 8), (byte) reach_y,
+            (byte) (camera ? 2 : 0), 0, 0 };
+    }
+
+    private static int number(byte[] data, int at) {
+        return (data[at] & 0xff) << 8 | data[at + 1] & 0xff;
     }
 
     // A setting is: profile, button, layer, type, size, x (2), y (2), 250
-    static byte[] touchSetting(int x, int y) {
-        return new byte[] { TOUCH_PROFILE, BUTTON_A, 0, 0x13, 5,
+    static byte[] touchSetting(int button, int x, int y) {
+        return new byte[] { TOUCH_PROFILE, (byte) button, 0, 0x13, 5,
             (byte) (x >> 8), (byte) x, (byte) (y >> 8), (byte) y, (byte) 0xfa };
     }
 
-    // The message that writes the setting of A or of the left stick
+    // The message that writes the setting of a button or a stick
     static byte[] writeSetting(byte[] setting) {
         final int[] values = new int[setting.length];
         for (int i = 0; i < setting.length; i++)
@@ -116,16 +120,24 @@ final class RazerTalk {
         return message(setting.length == STICK_SIZE ? WRITE_STICK : WRITE_BUTTON, setting.length, values);
     }
 
-    // Only for A or the left stick in the touch profile: a touch (13), and for A
-    // also an unused touch (00). The size (5 or 12) counts what comes after it
+    // Only in the touch profile, and only a touch (13) or for buttons also an
+    // unused touch (00). The size (5 or 12) counts what comes after it
     static boolean isWritable(byte[] s) {
         final boolean stick = s.length == STICK_SIZE;
-        return (stick || s.length == SETTING_SIZE) && s[0] == TOUCH_PROFILE
-            && s[1] == (stick ? LEFT_STICK : BUTTON_A) && s[2] == 0
-            && (s[3] == 0x13 || s[3] == 0 && !stick) && s[4] == s.length - 5
-            && ((s[5] & 0xff) << 8 | s[6] & 0xff) <= MAX_X
-            && ((s[7] & 0xff) << 8 | s[8] & 0xff) <= MAX_Y
-            && (s[9] & 0xff) == 0xfa;
+        if (!stick && s.length != SETTING_SIZE || s[0] != TOUCH_PROFILE || s[2] != 0 || s[4] != s.length - 5
+            || number(s, 5) > MAX_X || number(s, 7) > MAX_Y || (s[9] & 0xff) != 0xfa)
+            return false;
+        if (stick) {
+            // never more than Razer's app was seen to use: half of the screen
+            return (s[1] == LEFT_STICK || s[1] == RIGHT_STICK) && s[3] == 0x13
+                && number(s, 10) >= 1 && number(s, 10) <= MAX_X / 2
+                && number(s, 12) >= 1 && number(s, 12) <= MAX_Y / 2
+                && (s[14] == 0 || s[14] == 2) && s[15] == 0 && s[16] == 0;
+        }
+        boolean known = false;
+        for (int button : BUTTONS)
+            known |= s[1] == button;
+        return known && (s[3] == 0x13 || s[3] == 0);
     }
 
     static byte[] readProfile() {
@@ -214,14 +226,17 @@ final class RazerTalk {
         return false;
     }
 
-    // The setting of A (size 10) or the left stick (size 17) in the touch
-    // profile, or null
-    static byte[] currentSetting(Channel channel, int size) throws InterruptedException {
+    // The setting of a button or a stick in the touch profile, or null
+    static byte[] currentSetting(Channel channel, boolean stick, int id) throws InterruptedException {
         final byte[] data = new byte[RazerReply.SIZE];
-        final byte[] question = size == STICK_SIZE ? readStick(LEFT_STICK) : readButton(TOUCH_PROFILE, BUTTON_A);
-        if (!ask(channel, question, 2, data) || data[0] != 2)
+        if (!ask(channel, stick ? readStick(id) : readButton(TOUCH_PROFILE, id), 2, data) || data[0] != 2)
             return null;
-        return java.util.Arrays.copyOfRange(data, 8, 8 + size);
+        return java.util.Arrays.copyOfRange(data, 8, 8 + (stick ? STICK_SIZE : SETTING_SIZE));
+    }
+
+    // The setting that is now in the place of the given one
+    static byte[] currentSetting(Channel channel, byte[] like) throws InterruptedException {
+        return currentSetting(channel, like.length == STICK_SIZE, like[1]);
     }
 
     // The status of the answer (2 is good), or 0 if there was none
@@ -233,7 +248,7 @@ final class RazerTalk {
     // Writes the setting and reads it again
     static boolean write(Channel channel, byte[] setting) throws InterruptedException {
         return send(channel, setting) == 2
-            && java.util.Arrays.equals(setting, currentSetting(channel, setting.length));
+            && java.util.Arrays.equals(setting, currentSetting(channel, setting));
     }
 
     // The number of the profile in use, or -1
