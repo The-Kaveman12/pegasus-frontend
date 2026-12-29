@@ -28,6 +28,13 @@ final class RazerReply {
 
     private RazerReply() {}
 
+    static String hex(byte[] data, int length) {
+        final StringBuilder out = new StringBuilder();
+        for (int i = 0; i < length; i++)
+            out.append(String.format(Locale.ROOT, "%02x", data[i] & 0xff));
+        return out.toString();
+    }
+
     private static String statusName(int status) {
         switch (status) {
             case 0: return "new";
@@ -59,7 +66,7 @@ final class RazerReply {
         // some devices put more into the message than they announce
         for (int i = 8 + count; i < 88; i++) {
             if (data[i] != 0)
-                return out + ", raw " + HidDescriptor.hex(data, length);
+                return out + ", raw " + hex(data, length);
         }
         final int left = (data[2] & 0xff) << 8 | data[3] & 0xff;
         return left > 0 ? out + ", " + left + " more to come" : out.toString();
@@ -72,7 +79,7 @@ final class RazerReply {
         if (empty)
             return "empty (" + length + " bytes)";
 
-        final String raw = "raw " + HidDescriptor.hex(data, length);
+        final String raw = "raw " + hex(data, length);
         if (length != SIZE)
             return "unusual size, " + length + " bytes, " + raw;
 
