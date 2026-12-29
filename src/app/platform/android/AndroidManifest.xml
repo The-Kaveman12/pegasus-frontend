@@ -13,12 +13,14 @@
         android:banner="@mipmap/banner"
         android:extractNativeLibs="true"
         android:requestLegacyExternalStorage="true">
+        <!-- singleTask: Qt can only draw one, and a second one could be opened over the
+             touch layouts page. Games have tasks of their own, so they stay open -->
         <activity
             android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density"
             android:name=".MainActivity"
             android:label="Pegasus"
             android:screenOrientation="userLandscape"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:theme="@style/PegasusMain">
 
             <intent-filter>
