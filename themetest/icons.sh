@@ -18,11 +18,11 @@ adb logcat -c; open 1; shot "page"
 tap 420 100; sleep 2; shot "progress"; for w in $(seq 1 28); do sleep 8; adb shell cat /data/data/$PKG/shared_prefs/controller_check.xml | grep -q "profile in use" && break; done; echo "RES scan took about $((w*8)) s"; sleep 2; shot "scan"; K KEYCODE_BACK; sleep 1
 adb shell cat /data/data/$PKG/shared_prefs/controller_check.xml | grep -A60 'name="scan"' | sed 's/&#10;/\n/g' | grep -B60 -m1 '</string>' | cut -c1-180 | sed 's/^/RES t /'
 tap 590 100; sleep 2; shot "test"; tap 500 600; sleep 1; tap 700 100; sleep 1; tap 648 500; sleep 2; prefs "move:"; tap 500 600; sleep 2; prefs "end:"
-adb shell "pm list packages -U pegasus; logcat -d -v threadtime --uid=$(printf '%s' '$(pm list packages -U pegasus | sed "s/.*uid://" | tr "\n" "," | sed "s/,$//")' | sed 's/"/\\"/g')" > /tmp/l.txt 2>&1; echo "RES bat $(wc -l < /tmp/l.txt) lines"; head -4 /tmp/l.txt | cut -c1-150 | sed 's/^/RES bat /'
 cat > /tmp/b.sh <<'EOB'
-adb shell "pm list packages -U pegasus; logcat -d -v threadtime --uid=\$(pm list packages -U pegasus | sed 's/.*uid://' | tr '\\n' ',' | sed 's/,\$//')" > /tmp/m.txt 2>&1
+adb shell "getprop ro.product.model; date; uptime; pm list packages -U | grep -iE 'pegasus|cortex|bianca'; logcat -g" > /tmp/m.txt 2>&1
+adb shell "logcat -d -v threadtime --uid=\$(pm list packages -U | grep -iE 'pegasus|cortex|bianca' | sed 's/.*uid://' | tr '\\n' ',' | sed 's/,\$//')" >> /tmp/m.txt 2>&1
 EOB
-bash /tmp/b.sh; echo "RES same $(wc -l < /tmp/m.txt) lines"; head -5 /tmp/m.txt | cut -c1-150 | sed 's/^/RES same /'
+bash /tmp/b.sh; echo "RES same $(wc -l < /tmp/m.txt) lines"; head -14 /tmp/m.txt | cut -c1-150 | sed 's/^/RES same /'
 adb logcat -d | grep -aE "FATAL|E AndroidRuntime" | head -20 | cut -c1-200 | sed 's/^/RES log /'
 for n in $(seq 1 $T); do convert s$n.png -resize 1000x1000 -quality 70 s$n.jpg; echo "BEGIN i$n"; base64 -w 2000 s$n.jpg; echo END; done
 true
