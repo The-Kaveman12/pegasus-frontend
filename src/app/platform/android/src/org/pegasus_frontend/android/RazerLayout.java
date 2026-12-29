@@ -86,6 +86,12 @@ final class RazerLayout {
             final boolean ok = RazerTalk.ask(channel, RazerTalk.readPage(first), 2, data) && data[0] == 2;
             out.append("    records from ").append(first).append(':').append(ok ? values(data) : " no answer").append('\n');
         }
+        // After another command, so that no older answer can be taken for these
+        for (int i = 0; i < 2; i++) {
+            final boolean ok = RazerTalk.ask(channel, RazerTalk.readAim(i == 1), 2, data);
+            out.append("    ").append(i == 1 ? "right stick" : "button 20").append(" for aiming:")
+                .append(!ok ? " no answer" : data[0] == 2 ? values(data) : " refused, answer " + data[0]).append('\n');
+        }
         out.append("    profile in use: ").append(RazerTalk.currentProfile(channel)).append('\n');
         return out.toString();
     }

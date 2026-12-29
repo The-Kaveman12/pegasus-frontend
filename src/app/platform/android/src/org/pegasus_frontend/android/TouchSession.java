@@ -56,6 +56,18 @@ final class TouchSession {
             else
                 out.unused.add(TouchLayout.key(stick, id));
         }
+        for (int i = 0; i < 2; i++) {
+            final boolean stick = i == 0;
+            final byte[] setting = RazerTalk.currentAim(m_channel, stick);
+            if (setting == null) {
+                m_notes.add("The controller did not answer for aiming with A");
+                return null;
+            }
+            if (RazerTalk.isWritable(setting))
+                out.settings.add(setting);
+            else
+                out.unused.add(TouchLayout.key(stick, stick ? RazerTalk.RIGHT_STICK : RazerTalk.AIM_BUTTON) + TouchLayout.AIM);
+        }
         if (out.settings.isEmpty()) {
             m_notes.add("There is no touch layout in the controller");
             return null;
@@ -144,8 +156,8 @@ final class TouchSession {
         final List<String> extra = new ArrayList<>();
         for (String key : layout.unused) {
             final boolean stick = key.startsWith("stick ");
-            final int id = Integer.parseInt(key.substring(key.indexOf(' ') + 1), 16);
-            final byte[] now = RazerTalk.currentSetting(m_channel, stick, id);
+            final byte[] now = key.endsWith(TouchLayout.AIM) ? RazerTalk.currentAim(m_channel, stick)
+                : RazerTalk.currentSetting(m_channel, stick, Integer.parseInt(key.substring(key.indexOf(' ') + 1), 16));
             if (now != null && RazerTalk.isWritable(now))
                 extra.add(TouchLayout.name(key));
         }

@@ -26,6 +26,7 @@ import java.util.Locale;
 // control in each line, exactly as the controller stores it
 final class TouchLayout {
     private static final String HEAD = "pegasus-touch-layout 1";
+    static final String AIM = " aim";
 
     // Off: kept, but not used when the game starts
     boolean enabled = true;
@@ -43,8 +44,13 @@ final class TouchLayout {
         return (stick ? "stick " : "button ") + Integer.toHexString(id);
     }
 
+    // Aiming around a button is set in addition to the usual settings
     static String key(byte[] setting) {
-        return key(isStick(setting), setting[1]);
+        return key(isStick(setting), setting[1]) + (isAim(setting) ? AIM : "");
+    }
+
+    static boolean isAim(byte[] setting) {
+        return setting[2] == RazerTalk.AIM_LAYER;
     }
 
     static byte[] bytes(String hex) {
@@ -59,6 +65,8 @@ final class TouchLayout {
             case "stick 1": return "Left stick";
             case "stick 2": return "Right stick";
             case "button 20": return "A";
+            case "button 20 aim": return "A";
+            case "stick 2 aim": return "Aiming with A";
             case "button 21": return "B";
             case "button 22": return "X";
             case "button 23": return "Y";

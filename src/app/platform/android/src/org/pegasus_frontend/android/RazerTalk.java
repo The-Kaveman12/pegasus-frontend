@@ -53,6 +53,10 @@ final class RazerTalk {
     static final int LEFT_STICK = 1;
     static final int RIGHT_STICK = 2;
     static final int STICK_SIZE = 17;
+    // Settings of the second kind: while the button is held, the right stick aims
+    // around its touch. Razer's app was seen to write them for A
+    static final int AIM_LAYER = 2;
+    static final int AIM_BUTTON = 0x20;
     static final int MAX_X = 2048; // of the phone held upright
     static final int MAX_Y = 4096;
 
@@ -86,6 +90,11 @@ final class RazerTalk {
 
     static byte[] readStick(int stick) {
         return message(READ_STICK, STICK_SIZE, TOUCH_PROFILE, stick);
+    }
+
+    static byte[] readAim(boolean stick) {
+        return stick ? message(READ_STICK, STICK_SIZE, TOUCH_PROFILE, RIGHT_STICK, AIM_LAYER)
+            : message(READ_BUTTON, SETTING_SIZE, TOUCH_PROFILE, AIM_BUTTON, AIM_LAYER);
     }
 
     // Other values of a stick, seen to be answered. What they mean is not known,
@@ -132,16 +141,19 @@ final class RazerTalk {
     // to write an unused one (00). The size (5 or 12) counts what comes after it
     static boolean isWritable(byte[] s) {
         final boolean stick = s.length == STICK_SIZE;
-        if (!stick && s.length != SETTING_SIZE || s[0] != TOUCH_PROFILE || s[2] != 0 || s[3] != 0x13 || s[4] != s.length - 5
+        if (!stick && s.length != SETTING_SIZE || s[0] != TOUCH_PROFILE || s[2] != 0 && s[2] != AIM_LAYER || s[3] != 0x13 || s[4] != s.length - 5
             || number(s, 5) > MAX_X || number(s, 7) > MAX_Y || (s[9] & 0xff) != 0xfa)
             return false;
+        final boolean aim = s[2] == AIM_LAYER;
         if (stick) {
             // never more than Razer's app was seen to use: half of the screen
-            return (s[1] == LEFT_STICK || s[1] == RIGHT_STICK)
+            return (s[1] == LEFT_STICK && !aim || s[1] == RIGHT_STICK)
                 && number(s, 10) >= 1 && number(s, 10) <= MAX_X / 2
                 && number(s, 12) >= 1 && number(s, 12) <= MAX_Y / 2
-                && (s[14] == 0 || s[14] == 2) && s[15] == 0 && s[16] == 0;
+                && (s[14] == 0 || s[14] == 2 && !aim) && s[15] == (aim ? AIM_BUTTON : 0) && s[16] == 0;
         }
+        if (aim)
+            return s[1] == AIM_BUTTON;
         boolean known = false;
         for (int button : BUTTONS)
             known |= s[1] == button;
@@ -170,13 +182,13 @@ final class RazerTalk {
                 if (m[8] < 1 || m[8] > 3)
                     return false;
                 size = 10;
-                used = 2;
+                used = m[8] == TOUCH_PROFILE && m[9] == AIM_BUTTON && m[10] == AIM_LAYER ? 3 : 2;
                 break;
             case READ_STICK:
                 if (m[8] != TOUCH_PROFILE || m[9] != LEFT_STICK && m[9] != RIGHT_STICK)
                     return false;
                 size = STICK_SIZE;
-                used = 2;
+                used = m[9] == RIGHT_STICK && m[10] == AIM_LAYER ? 3 : 2;
                 break;
             case 0x0c81:
             case 0x0c82:
@@ -245,20 +257,38 @@ final class RazerTalk {
     // The setting of a button or a stick in the touch profile, or null
     static byte[] currentSetting(Channel channel, boolean stick, int id) throws InterruptedException {
         final byte[] data = new byte[RazerReply.SIZE];
-        if (!ask(channel, stick ? readStick(id) : readButton(TOUCH_PROFILE, id), 2, data) || data[0] != 2)
+        // three values, as the previous answer can be of the other kind
+        if (!ask(channel, stick ? readStick(id) : readButton(TOUCH_PROFILE, id), 3, data) || data[0] != 2)
             return null;
         return java.util.Arrays.copyOfRange(data, 8, 8 + (stick ? STICK_SIZE : SETTING_SIZE));
     }
 
+    // The same for aiming. If there is none, it is one that is not writable
+    static byte[] currentAim(Channel channel, boolean stick) throws InterruptedException {
+        final byte[] data = new byte[RazerReply.SIZE];
+        if (!ask(channel, readAim(stick), 3, data))
+            return null;
+        final int size = stick ? STICK_SIZE : SETTING_SIZE;
+        if (data[0] == 2)
+            return java.util.Arrays.copyOfRange(data, 8, 8 + size);
+        if (data[0] != 4)
+            return null;
+        final byte[] none = new byte[size];
+        System.arraycopy(data, 8, none, 0, 3);
+        return none;
+    }
+
     // The setting that is now in the place of the given one
     static byte[] currentSetting(Channel channel, byte[] like) throws InterruptedException {
+        if (like[2] == AIM_LAYER)
+            return currentAim(channel, like.length == STICK_SIZE);
         return currentSetting(channel, like.length == STICK_SIZE, like[1]);
     }
 
     // The status of the answer (2 is good), or 0 if there was none
     static int send(Channel channel, byte[] setting) throws InterruptedException {
         final byte[] data = new byte[RazerReply.SIZE];
-        return ask(channel, writeSetting(setting), 2, data) ? data[0] & 0xff : 0;
+        return ask(channel, writeSetting(setting), 3, data) ? data[0] & 0xff : 0;
     }
 
     // Writes the setting and reads it again

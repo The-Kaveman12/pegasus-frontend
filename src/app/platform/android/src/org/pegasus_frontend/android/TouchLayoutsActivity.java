@@ -195,6 +195,8 @@ public class TouchLayoutsActivity extends Activity {
                 m_paint.setTextAlign(Paint.Align.CENTER);
                 m_paint.setTextSize(dp(9));
                 String name = TouchLayout.name(TouchLayout.key(setting));
+                if (TouchLayout.isStick(setting) && TouchLayout.isAim(setting))
+                    continue; // the button in its middle has the name
                 if (TouchLayout.isStick(setting))
                     name = (setting[1] == RazerTalk.LEFT_STICK ? "L" : "R") + (camera ? " camera" : " stick");
                 canvas.drawText(name, x, y + dp(3), m_paint);
@@ -387,12 +389,20 @@ public class TouchLayoutsActivity extends Activity {
 
         final StringBuilder about = new StringBuilder(layout.enabled
             ? "On: used when you start this game from Pegasus." : "Off: the game gets the normal buttons.");
-        if (!layout.unused.isEmpty()) {
-            about.append(" Without a touch:");
-            for (int i = 0; i < layout.unused.size(); i++)
-                about.append(i > 0 ? ", " : " ").append(TouchLayout.name(layout.unused.get(i)));
-            about.append('.');
+        final java.util.Set<String> used = new java.util.HashSet<>();
+        for (byte[] setting : layout.settings) {
+            used.add(TouchLayout.name(TouchLayout.key(setting)));
+            if (TouchLayout.isStick(setting) && TouchLayout.isAim(setting))
+                about.append(" While A is held, the right stick aims around it.");
         }
+        final StringBuilder without = new StringBuilder();
+        for (String key : layout.unused) {
+            // most games have no aiming, and A can be set in either of two ways
+            if (!key.endsWith(TouchLayout.AIM) && !used.contains(TouchLayout.name(key)))
+                without.append(without.length() > 0 ? ", " : " ").append(TouchLayout.name(key));
+        }
+        if (without.length() > 0)
+            about.append(" Without a touch:").append(without).append('.');
         final TextView info = text(about.toString(), 14, m_faint);
         info.setPadding(0, 0, 0, dp(8));
         content.addView(info);

@@ -35,13 +35,16 @@ final class RazerState {
             questions.put("records from " + first, RazerTalk.readPage(first));
         questions.put("left stick", RazerTalk.readStick(RazerTalk.LEFT_STICK));
         questions.put("right stick", RazerTalk.readStick(RazerTalk.RIGHT_STICK));
+        questions.put("aiming, right stick", RazerTalk.readAim(true));
+        questions.put("aiming, button 20", RazerTalk.readAim(false));
         for (int button = 0x10; button <= 0x3b; button++)
             questions.put("normal button " + Integer.toHexString(button), RazerTalk.readButton(RazerTalk.NORMAL_PROFILE, button));
 
         final Map<String, String> out = new LinkedHashMap<>();
         final byte[] data = new byte[RazerReply.SIZE];
         for (Map.Entry<String, byte[]> entry : questions.entrySet()) {
-            if (!RazerTalk.ask(channel, entry.getValue(), 2, data))
+            // the third value tells aiming apart from the usual setting
+            if (!RazerTalk.ask(channel, entry.getValue(), entry.getKey().startsWith("aiming") ? 3 : 2, data))
                 return null;
             // not every number is a button
             out.put(entry.getKey(), data[0] == 2 ? RazerReply.hex(Arrays.copyOfRange(data, 8, 88), 80) : "refused");
