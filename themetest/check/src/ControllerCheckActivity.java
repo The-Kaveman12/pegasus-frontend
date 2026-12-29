@@ -195,7 +195,7 @@ public class ControllerCheckActivity extends Activity {
         final Runnable m_snapshot = this::snapshot;
         boolean m_listening = false;
         boolean m_paused = false;
-        String m_formats;
+        String m_test;
         String m_watched;
         final List<String> m_layouts = new ArrayList<>();
         boolean m_touch_device;
@@ -211,7 +211,7 @@ public class ControllerCheckActivity extends Activity {
         private Recorder(Context context) {
             m_context = context;
             m_saved = context.getSharedPreferences("controller_check", MODE_PRIVATE);
-            m_formats = m_saved.getString("formats", "");
+            m_test = m_saved.getString("test", "");
             m_watched = m_saved.getString("watched", "");
             m_touch_device = m_saved.getBoolean("touch_device", false);
             m_touch_event = m_saved.getBoolean("touch_event", false);
@@ -239,7 +239,7 @@ public class ControllerCheckActivity extends Activity {
             m_saved.edit()
                 .putString("states", new JSONArray(m_states).toString())
                 .putString("events", events.toString())
-                .putString("formats", m_formats)
+                .putString("test", m_test)
                 .putString("watched", m_watched)
                 .putString("layouts", new JSONArray(m_layouts).toString())
                 .putBoolean("touch_device", m_touch_device)
@@ -269,7 +269,7 @@ public class ControllerCheckActivity extends Activity {
                 return; // it would fill the page again
             m_states.clear();
             m_events.clear();
-            m_formats = "";
+            m_test = "";
             m_watched = "";
             m_layouts.clear();
             m_touch_device = false;
@@ -351,14 +351,14 @@ public class ControllerCheckActivity extends Activity {
                 out.append("  ").append(entry.getKey()).append(": ").append(entry.getValue()).append('\n');
             if (m_events.isEmpty())
                 out.append("  none\n");
+            if (!m_test.isEmpty())
+                out.append("\nTouch test:\n").append(m_test);
             if (!m_watched.isEmpty())
                 out.append("\nWatched replies:\n").append(m_watched);
             if (!m_layouts.isEmpty())
                 out.append("\nButton settings stored in the controller:\n");
             for (int i = 0; i < m_layouts.size(); i++)
                 out.append("  ").append(i + 1).append(". ").append(m_layouts.get(i)).append('\n');
-            if (!m_formats.isEmpty())
-                out.append("\nWhat the controller says about its data:\n").append(m_formats);
             for (int i = m_states.size() - 1; i >= 0; i--)
                 out.append("\n#").append(i + 1).append(' ').append(m_states.get(i));
             return out.toString();
@@ -494,7 +494,7 @@ public class ControllerCheckActivity extends Activity {
         m_watch_button = button("Watch", surface, accent, color, color_on, v -> toggleWatch());
         bar.addView(m_watch_button);
         bar.addView(button("Read layout", surface, accent, color, color_on, v -> withController(this::readLayout)));
-        bar.addView(button("Read more", surface, accent, color, color_on, v -> withController(this::readFormats)));
+        bar.addView(button("Touch test", surface, accent, color, color_on, v -> beginTouchTest(() -> new FakePart(), false)));
         bar.addView(button("Start over", surface, accent, color, color_on, v -> m_recorder.clear()));
         bar.addView(button("Close", surface, accent, color, color_on, v -> finish()));
         page.addView(bar);
@@ -514,11 +514,11 @@ public class ControllerCheckActivity extends Activity {
         content.addView(card);
 
         final TextView steps = text(
-            "1. In Razer Cortex, map only the A button of a touch game, in the TOP LEFT corner.\n"
-            + "2. Start the game from Cortex with Virtual Controller on. Press A and check that the game reacts.\n"
-            + "3. Force stop Cortex. Do not unplug the controller.\n"
-            + "4. Come back here and choose Read layout. Wait for the message that says it is saved.\n"
-            + "5. Repeat all of it with A in the BOTTOM RIGHT corner. Then choose Copy.", 15, color);
+            "1. In Razer Cortex, map the A button of a touch game, start it with Virtual Controller on, and check that A works.\n"
+            + "2. Force stop Cortex. Do not unplug the controller.\n"
+            + "3. Come back here and choose Touch test. Press A a few times. A green dot shows where the controller touches.\n"
+            + "4. Choose Stop with your finger, and wait for the message that the controller is back to normal.\n"
+            + "5. Choose Copy.", 15, color);
         steps.setLineSpacing(dp(3), 1);
         steps.setPadding(dp(20), dp(16), dp(20), dp(16));
         content.addView(steps);
@@ -542,7 +542,10 @@ public class ControllerCheckActivity extends Activity {
                 android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             getWindow().setAttributes(params);
         }
-        setContentView(page);
+        m_root = new android.widget.FrameLayout(this);
+        m_root.addView(page);
+        setContentView(m_root);
+        m_new_pad = () -> new TouchPad(bottom, surface, accent, color, color_on);
         getWindow().getDecorView().setSystemUiVisibility(
             View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_FULLSCREEN
             | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
@@ -560,6 +563,7 @@ public class ControllerCheckActivity extends Activity {
             m_handler.post(m_refresh);
         };
         m_recorder.start();
+        backToNormal();
         try {
             startService(new Intent(this, WatchService.class));
         }
@@ -571,6 +575,7 @@ public class ControllerCheckActivity extends Activity {
 
     @Override
     protected void onPause() {
+        stopTouchTest();
         m_recorder.m_on_change = null;
         super.onPause();
     }
@@ -832,7 +837,7 @@ public class ControllerCheckActivity extends Activity {
     }
 
     private void startWatch(UsbManager manager) {
-        if (m_reading || Watcher.s_running != null)
+        if (m_reading || Watcher.s_running != null || TouchTest.s_running != null)
             return;
         Watcher.s_running = new Watcher(manager, m_recorder);
         Watcher.s_running.start();
@@ -858,7 +863,7 @@ public class ControllerCheckActivity extends Activity {
     }
 
     private void readLayout(UsbManager manager, UsbDevice device) {
-        if (m_reading || Watcher.s_running != null)
+        if (m_reading || Watcher.s_running != null || TouchTest.s_running != null)
             return;
         m_reading = true;
         m_recorder.m_paused = true;
@@ -884,139 +889,300 @@ public class ControllerCheckActivity extends Activity {
         }).start();
     }
 
+    // The part of the controller that takes commands
+    private static class CommandPart implements RazerTalk.Channel, java.io.Closeable {
+        private final android.hardware.usb.UsbDeviceConnection m_link;
+        private final UsbInterface m_part;
+
+        CommandPart(UsbManager manager, UsbDevice device) throws java.io.IOException {
+            m_part = commandPart(device);
+            if (m_part == null)
+                throw new java.io.IOException("this controller has no known command part");
+            m_link = manager.openDevice(device);
+            if (m_link == null)
+                throw new java.io.IOException("could not open the controller");
+            if (!m_link.claimInterface(m_part, true)) {
+                m_link.close();
+                throw new java.io.IOException("in use by another app, force stop Razer Cortex and try again");
+            }
+        }
+
+        @Override
+        public int send(byte[] message) {
+            // The only place that sends anything to the controller
+            final int SET_REPORT = 0x09;
+            final int FEATURE = 0x03;
+            final int CLASS_TO_INTERFACE = UsbConstants.USB_DIR_OUT | UsbConstants.USB_TYPE_CLASS | 0x01;
+            if (!RazerTalk.isAllowed(message))
+                return -1;
+            return m_link.controlTransfer(CLASS_TO_INTERFACE, SET_REPORT, FEATURE << 8, m_part.getId(),
+                message, message.length, 500);
+        }
+
+        @Override
+        public int receive(byte[] message) {
+            return getReply(m_link, m_part, message);
+        }
+
+        @Override
+        public void pause(int ms) throws InterruptedException {
+            Thread.sleep(ms);
+        }
+
+        @Override
+        public void close() {
+            m_link.releaseInterface(m_part);
+            m_link.close();
+        }
+    }
+
     private static String storedLayout(UsbManager manager, UsbDevice device) throws InterruptedException {
-        final UsbInterface part = commandPart(device);
-        if (part == null)
-            return "  this controller has no known command part\n";
-        final android.hardware.usb.UsbDeviceConnection link = manager.openDevice(device);
-        if (link == null)
-            return "  could not open the controller\n";
-        try {
-            if (!link.claimInterface(part, true))
-                return "  in use by another app, force stop Razer Cortex and try again\n";
+        try (CommandPart part = new CommandPart(manager, device)) {
+            return RazerLayout.read(part);
+        }
+        catch (java.io.IOException e) {
+            return "  " + e.getMessage() + "\n";
+        }
+    }
+
+
+    // ---- Touch test ----
+
+    // Switches the controller to the profile with the touch layout, and always
+    // back to the normal one: when stopped, when the page goes away, after a
+    // while, and if all of that failed, the next time the page opens
+    private static class TouchTest extends Thread {
+        interface Opener {
+            RazerTalk.Channel open() throws java.io.IOException;
+        }
+        interface Listener {
+            void started(boolean ok);
+            void ended(boolean normal);
+        }
+
+        static final String PENDING = "touch_test_pending";
+        private static final long LIMIT_S = 30;
+        static volatile TouchTest s_running;
+
+        private final Opener m_opener;
+        private final Recorder m_recorder;
+        private final Listener m_listener;
+        private final boolean m_only_back;
+        private final java.util.concurrent.CountDownLatch m_stop = new java.util.concurrent.CountDownLatch(1);
+        private final StringBuffer m_log = new StringBuffer("  at " + Recorder.now() + "\n");
+        private int m_touches = 0;
+
+        TouchTest(Opener opener, Recorder recorder, Listener listener, boolean only_back) {
+            m_opener = opener;
+            m_recorder = recorder;
+            m_listener = listener;
+            m_only_back = only_back;
+        }
+
+        void finish() {
+            m_stop.countDown();
+        }
+
+        void note(String text) {
+            m_log.append("    ").append(text).append('\n');
+        }
+
+        synchronized void touch(String text) {
+            if (++m_touches <= 40)
+                note(text);
+        }
+
+        private static void close(RazerTalk.Channel channel) {
             try {
-                return RazerLayout.read(new RazerLayout.Channel() {
-                    @Override
-                    public int send(byte[] message) {
-                        // The only place that sends anything to the controller
-                        final int SET_REPORT = 0x09;
-                        final int FEATURE = 0x03;
-                        final int CLASS_TO_INTERFACE = UsbConstants.USB_DIR_OUT | UsbConstants.USB_TYPE_CLASS | 0x01;
-                        if (!RazerLayout.isAllowed(message))
-                            return -1;
-                        return link.controlTransfer(CLASS_TO_INTERFACE, SET_REPORT, FEATURE << 8, part.getId(),
-                            message, message.length, 500);
-                    }
+                if (channel instanceof java.io.Closeable)
+                    ((java.io.Closeable) channel).close();
+            }
+            catch (java.io.IOException | RuntimeException e) {
+                // unplugged
+            }
+        }
 
-                    @Override
-                    public int receive(byte[] message) {
-                        return getReply(link, part, message);
-                    }
-
-                    @Override
-                    public void pause(int ms) throws InterruptedException {
-                        Thread.sleep(ms);
-                    }
-                });
+        // Every step on its own connection, so that a broken one does no harm
+        private boolean change(int profile) throws InterruptedException {
+            RazerTalk.Channel channel = null;
+            try {
+                channel = m_opener.open();
+                final int before = RazerTalk.currentProfile(channel);
+                final boolean accepted = RazerTalk.switchTo(channel, profile);
+                final int after = RazerTalk.currentProfile(channel);
+                note("switch to profile " + profile + ": " + (accepted ? "accepted" : "not accepted")
+                    + ", in use before " + before + ", after " + after);
+                return accepted;
+            }
+            catch (java.io.IOException | RuntimeException e) {
+                note("switch to profile " + profile + ": " + e.getMessage());
+                return false;
             }
             finally {
-                link.releaseInterface(part);
+                close(channel);
             }
         }
-        finally {
-            link.close();
+
+        private void pending(boolean on) {
+            // written right away, as the app can be closed at any time
+            m_recorder.m_saved.edit().putBoolean(PENDING, on).commit();
+        }
+
+        @Override
+        public void run() {
+            boolean normal = false;
+            try {
+                if (!m_only_back) {
+                    pending(true);
+                    final boolean ok = change(RazerTalk.TOUCH_PROFILE);
+                    m_recorder.m_handler.post(() -> m_listener.started(ok));
+                    if (ok && !m_stop.await(LIMIT_S, java.util.concurrent.TimeUnit.SECONDS))
+                        note("time is up");
+                }
+            }
+            catch (InterruptedException e) {
+                note("interrupted");
+            }
+            try {
+                for (int i = 0; i < 5 && !normal; i++) {
+                    if (i > 0)
+                        sleep(300);
+                    normal = change(RazerTalk.NORMAL_PROFILE);
+                }
+            }
+            catch (InterruptedException e) {
+                note("interrupted");
+            }
+            if (normal)
+                pending(false);
+            note(normal ? "back to normal" : "NOT back to normal");
+
+            final boolean result = normal;
+            m_recorder.m_handler.post(() -> {
+                s_running = null;
+                // the last three
+                String text = m_log + m_recorder.m_test;
+                int cut = -1;
+                for (int i = 0; i < 3; i++)
+                    cut = text.indexOf("\n  at ", cut + 1) < 0 ? text.length() - 1 : text.indexOf("\n  at ", cut + 1);
+                m_recorder.m_test = text.substring(0, cut + 1);
+                m_recorder.save();
+                m_listener.ended(result);
+            });
         }
     }
 
-    private void readFormats(UsbManager manager, UsbDevice device) {
-        if (m_reading || Watcher.s_running != null)
+    private android.widget.FrameLayout m_root;
+    private TouchPad m_pad;
+
+    // Shows where the touches land
+    private class TouchPad extends android.widget.FrameLayout {
+        private final android.graphics.Paint m_paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final List<float[]> m_dots = new ArrayList<>(); // x, y, 1 if from the controller
+        private final TextView m_text;
+
+        TouchPad(int background, int surface, int accent, int color, int color_on) {
+            super(ControllerCheckActivity.this);
+            setBackgroundColor(background);
+            setWillNotDraw(false);
+            final LinearLayout box = new LinearLayout(ControllerCheckActivity.this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setGravity(Gravity.CENTER_HORIZONTAL);
+            m_text = text("Switching to touch mode...", 18, color);
+            m_text.setGravity(Gravity.CENTER);
+            m_text.setPadding(0, 0, 0, dp(16));
+            box.addView(m_text);
+            box.addView(button("Stop", surface, accent, color, color_on, v -> stopTouchTest()));
+            addView(box, new LayoutParams(dp(520), LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        }
+
+        void add(float x, float y, boolean controller) {
+            if (m_dots.size() >= 60)
+                m_dots.remove(0);
+            m_dots.add(new float[] { x, y, controller ? 1 : 0 });
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas canvas) {
+            super.onDraw(canvas);
+            final int[] at = new int[2];
+            getLocationOnScreen(at);
+            for (float[] dot : m_dots) {
+                m_paint.setColor(Color.parseColor(dot[2] > 0 ? "#3ba935" : "#8a97a5"));
+                canvas.drawCircle(dot[0] - at[0], dot[1] - at[1], dp(dot[2] > 0 ? 16 : 8), m_paint);
+            }
+        }
+    }
+
+    private void startTouchTest(UsbManager manager, UsbDevice device) {
+        beginTouchTest(() -> new CommandPart(manager, device), false);
+    }
+
+    private void beginTouchTest(TouchTest.Opener opener, boolean only_back) {
+        if (m_reading || Watcher.s_running != null || TouchTest.s_running != null)
             return;
-        m_reading = true;
-        m_recorder.m_paused = true; // the controller disappears for a moment
-        say("Reading, the controller may stop for a moment");
-        new Thread(() -> {
-            String result;
-            try {
-                result = describeFormats(manager, device);
+        if (!only_back) {
+            m_pad = m_new_pad.get();
+            m_root.addView(m_pad);
+        }
+        m_recorder.m_paused = true;
+        final TouchTest test = new TouchTest(opener, m_recorder, new TouchTest.Listener() {
+            @Override
+            public void started(boolean ok) {
+                if (ok && m_pad != null)
+                    m_pad.m_text.setText("Touch mode is on. Press A a few times.\n"
+                        + "Green dots are touches from the controller. This stops by itself after 30 seconds.");
             }
-            catch (RuntimeException e) {
-                result = "  could not read: " + e + "\n";
-            }
-            final String text = "  at " + Recorder.now() + "\n" + result;
-            m_handler.post(() -> {
-                m_recorder.m_formats = text;
-                m_recorder.save();
-            });
-            m_handler.postDelayed(() -> {
-                m_reading = false;
+
+            @Override
+            public void ended(boolean normal) {
+                if (m_pad != null)
+                    m_root.removeView(m_pad);
+                m_pad = null;
                 m_recorder.m_paused = false;
                 m_recorder.snapshot();
-                say(controllerWorks() ? "Done" : "Done. Unplug the controller and connect it again");
-            }, 2500);
-        }).start();
-    }
-
-    private static boolean controllerWorks() {
-        for (int id : InputDevice.getDeviceIds()) {
-            final InputDevice device = InputDevice.getDevice(id);
-            if (device != null && device.getVendorId() == RAZER && device.supportsSource(InputDevice.SOURCE_JOYSTICK))
-                return true;
-        }
-        return false;
-    }
-
-    // Uses only the standard USB request for reading a descriptor (GET_DESCRIPTOR)
-    private static String describeFormats(UsbManager manager, UsbDevice device) {
-        final int GET_DESCRIPTOR = 0x06;
-        final int REPORT_DESCRIPTOR = 0x22;
-        final int FROM_INTERFACE = UsbConstants.USB_DIR_IN | 0x01;
-
-        final android.hardware.usb.UsbDeviceConnection link = manager.openDevice(device);
-        if (link == null)
-            return "  could not open the controller\n";
-
-        final StringBuilder out = new StringBuilder();
-        try {
-            final byte[] raw = link.getRawDescriptors();
-            if (raw != null)
-                out.append("  overview ").append(HidDescriptor.hex(raw, raw.length)).append('\n');
-            for (int i = 0; i < device.getInterfaceCount(); i++) {
-                final UsbInterface part = device.getInterface(i);
-                if (part.getInterfaceClass() != UsbConstants.USB_CLASS_HID)
-                    continue;
-                out.append("  part ").append(part.getId()).append(":\n");
-                if (!link.claimInterface(part, true)) {
-                    out.append("    in use by another app, close Razer Cortex and try again\n");
-                    continue;
-                }
-                try {
-                    final byte[] data = new byte[4096];
-                    final int length = link.controlTransfer(FROM_INTERFACE, GET_DESCRIPTOR,
-                        REPORT_DESCRIPTOR << 8, part.getId(), data, data.length, 1000);
-                    if (length <= 0) {
-                        out.append("    no answer\n");
-                        continue;
-                    }
-                    for (String line : HidDescriptor.summarize(data, length))
-                        out.append("    ").append(line).append('\n');
-                    out.append("    raw ").append(HidDescriptor.hex(data, length)).append('\n');
-                }
-                finally {
-                    link.releaseInterface(part); // Android takes the controller back
-                }
+                Toast.makeText(m_recorder.m_context, normal ? "The controller is back to normal"
+                    : "Could not switch back. Unplug the controller, connect it again and open this page",
+                    Toast.LENGTH_LONG).show();
             }
-        }
-        finally {
-            link.close();
-        }
-        return out.toString();
+        }, only_back);
+        TouchTest.s_running = test;
+        test.start();
     }
+
+    private static void stopTouchTest() {
+        final TouchTest running = TouchTest.s_running;
+        if (running != null)
+            running.finish();
+    }
+
+    // If an earlier test could not switch back
+    private void backToNormal() {
+        final UsbManager manager = (UsbManager) getSystemService(USB_SERVICE);
+        if (manager == null || TouchTest.s_running != null || !m_recorder.m_saved.getBoolean(TouchTest.PENDING, false))
+            return;
+        beginTouchTest(() -> new FakePart(), true);
+    }
+
+    private interface PadMaker {
+        TouchPad get();
+    }
+    private PadMaker m_new_pad;
 
 
     // ---- Live presses and touches ----
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        final TouchTest test = TouchTest.s_running;
+        if (test != null && m_pad != null && KeyEvent.isGamepadButton(event.getKeyCode())) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                test.touch("normal button " + KeyEvent.keyCodeToString(event.getKeyCode()));
+                m_pad.m_text.setText("That arrived as a normal button, so touch mode is not on. Choose Stop.");
+            }
+            return true;
+        }
         if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0
             && (event.getFlags() & KeyEvent.FLAG_FALLBACK) == 0) {
             m_recorder.event(event.getDevice(), event.getDeviceId(), event.getSource(), "button",
@@ -1034,6 +1200,20 @@ public class ControllerCheckActivity extends Activity {
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
         logMotion(event, "touch");
+        final TouchTest test = TouchTest.s_running;
+        final int action = event.getActionMasked();
+        if (test != null && m_pad != null && (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN)) {
+            final int index = event.getActionIndex();
+            final float x = event.getX(index) + event.getRawX() - event.getX();
+            final float y = event.getY(index) + event.getRawY() - event.getY();
+            final boolean controller = event.getDevice() != null && isExternal(event.getDevice());
+            final android.graphics.Point size = new android.graphics.Point();
+            getWindowManager().getDefaultDisplay().getRealSize(size);
+            m_pad.add(x, y, controller);
+            test.touch(String.format(Locale.ROOT, "%s touch at %.1f%% from the left, %.1f%% from the top, screen turned %d",
+                controller ? "controller" : "finger", 100 * x / size.x, 100 * y / size.y,
+                getWindowManager().getDefaultDisplay().getRotation() * 90));
+        }
         return super.dispatchTouchEvent(event);
     }
 
