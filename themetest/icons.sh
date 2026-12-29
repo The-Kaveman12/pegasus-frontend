@@ -14,16 +14,12 @@ adb shell settings put system user_rotation 1; adb shell settings put system acc
 K(){ for x in "$@"; do adb shell input keyevent $x; done; }; E=KEYCODE_ENTER; RT=KEYCODE_DPAD_RIGHT
 prefs(){ adb shell cat /data/data/$PKG/shared_prefs/controller_check.xml | grep -o 'touch_test_pending" value="[a-z]*"' | sed "s/^/RES $1 /"; }
 adb logcat -c; open 1; shot "page"
-K $RT $RT $RT $E; sleep 2; prefs "during:"; shot "test on"
-adb shell uinput /data/local/tmp/touch.json & sleep 4; adb shell input tap 1700 300; sleep 1; shot "dots"; wait $!; sleep 1
 SZ=$(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1); H=${SZ%x*}; W=${SZ#*x}
-adb shell uiautomator dump /sdcard/u.xml >/dev/null; B=$(adb shell cat /sdcard/u.xml | grep -oE 'text="Stop"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' | grep -oE '[0-9]+' | tail -4 | tr '\n' ' '); set -- $B; echo "RES stop at $B"
-adb shell input tap $((($1+$3)/2)) $((($2+$4)/2)); sleep 2; shot "stopped"; prefs "after stop:"
-open 0; K $E; sleep 1; K $RT $RT $RT $RT; adb shell input tap $((W*68/100)) $((H*10/100)); sleep 2; shot "light, again"; K KEYCODE_HOME; sleep 2; prefs "after home:"
-open 0; adb shell input tap $((W*68/100)) $((H*10/100)); sleep 2; adb shell am force-stop $PKG; sleep 1; prefs "after kill:"; open 0; sleep 2; prefs "after reopening:"
-adb shell input tap $((W*68/100)) $((H*10/100)); sleep 35; prefs "after 35 s:"; shot "timed out"
-adb shell cat /data/data/$PKG/shared_prefs/controller_check.xml | grep -A40 'name="test"' | sed 's/&#10;/\n/g' | head -40 | sed 's/^/RES t /'
-adb logcat -d | grep -aE "FakePart" | sed 's/.*FakePart: /RES fake /'
+adb shell input tap $((W*67/100)) $((H*10/100)); sleep 2; prefs "during:"; shot "test on"
+adb shell uinput /data/local/tmp/touch.json & sleep 4; adb shell input tap 1700 300; sleep 1; shot "dots"; wait $!; sleep 1
+adb shell input tap $((W/2)) $((H*60/100)); sleep 1; shot "stopped"; prefs "after stop:"
+adb shell input tap $((W*67/100)) $((H*10/100)); sleep 2; adb shell uinput /data/local/tmp/pad.json & sleep 5; shot "normal button during test"; wait $!; K KEYCODE_HOME; sleep 2; prefs "after home:"
+adb shell cat /data/data/$PKG/shared_prefs/controller_check.xml | grep -A40 'name="test"' | grep -B40 -m1 '</string>' | sed 's/^/RES t /'
 adb logcat -d | grep -aE "FATAL|E AndroidRuntime" | head -20 | cut -c1-200 | sed 's/^/RES log /'
 for n in $(seq 1 $T); do convert s$n.png -resize 1000x1000 -quality 70 s$n.jpg; echo "BEGIN i$n"; base64 -w 2000 s$n.jpg; echo END; done
 true
