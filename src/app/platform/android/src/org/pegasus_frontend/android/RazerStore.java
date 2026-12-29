@@ -80,6 +80,10 @@ final class RazerStore {
         return !m_memory.get(OLD).isEmpty();
     }
 
+    // Buttons without a touch. The controller does not accept that they are
+    // written, so they could not be put back and are left alone
+    final List<Integer> unused = new ArrayList<>();
+
     // Saves the layout, and checks that it can be put back
     boolean take(RazerTalk.Channel channel) throws InterruptedException {
         final List<byte[]> settings = new ArrayList<>();
@@ -88,9 +92,13 @@ final class RazerStore {
             final boolean stick = i >= RazerTalk.BUTTONS.length;
             final int id = stick ? i - RazerTalk.BUTTONS.length + 1 : RazerTalk.BUTTONS[i];
             final byte[] setting = RazerTalk.currentSetting(channel, stick, id);
+            if (!stick && setting != null && setting[3] == 0) {
+                unused.add(id);
+                continue;
+            }
             if (setting == null || !RazerTalk.isWritable(setting)) {
                 m_notes.add((stick ? "stick " : "button ") + Integer.toHexString(id) + " is set to " + hex(setting)
-                    + ", which could not be put back, so nothing was changed");
+                    + ", which could not be put back, so nothing was changed" + (stick ? ". Both sticks have to be mapped" : ""));
                 return false;
             }
             settings.add(setting);

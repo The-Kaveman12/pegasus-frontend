@@ -505,7 +505,7 @@ public class ControllerCheckActivity extends Activity {
         content.addView(card);
 
         final TextView steps = text(
-            "1. In Razer Cortex, map A and both sticks of a touch game. Start it, check that they work, then force stop Cortex.\n"
+            "1. In Razer Cortex, map both sticks and as many buttons as it allows. Start the game, then force stop Cortex.\n"
             + "2. Do not unplug the controller. Choose Full test and wait until it asks for a button.\n"
             + "3. Press the buttons that it asks for, one at a time. If nothing happens, choose Skip with your finger.\n"
             + "4. Then it asks for the right stick, four times. Hold it to the right until it says to let go.\n"
@@ -787,6 +787,7 @@ public class ControllerCheckActivity extends Activity {
         private final java.util.concurrent.LinkedBlockingQueue<Integer> m_orders = new java.util.concurrent.LinkedBlockingQueue<>();
         private final StringBuffer m_log = new StringBuffer("  at " + Recorder.now() + "\n");
         private int m_touches = 0;
+        volatile List<Integer> m_unused = new ArrayList<>();
 
         TouchTest(Opener opener, Recorder recorder, Listener listener, int kind) {
             m_opener = opener;
@@ -894,12 +895,19 @@ public class ControllerCheckActivity extends Activity {
             return withStore("new layout", (store, channel) -> {
                 if (!store.take(channel))
                     return false;
+                m_unused = store.unused;
                 for (int i = 0; i < RazerTalk.BUTTONS.length; i++) {
+                    if (m_unused.contains(RazerTalk.BUTTONS[i]))
+                        continue;
                     final int[] spot = Guide.toController(Guide.SPOTS[i]);
                     if (!store.put(channel, RazerTalk.touchSetting(RazerTalk.BUTTONS[i], spot[0], spot[1])))
                         return false;
                 }
-                note("all buttons have a new place");
+                final StringBuilder left_alone = new StringBuilder();
+                for (int id : m_unused)
+                    left_alone.append(' ').append(Integer.toHexString(id));
+                note((RazerTalk.BUTTONS.length - m_unused.size()) + " buttons have a new place, not mapped and left alone:"
+                    + (m_unused.isEmpty() ? " none" : left_alone));
                 final int[] left = Guide.toController(Guide.LEFT);
                 return store.put(channel, RazerTalk.stickSetting(RazerTalk.LEFT_STICK, left[0], left[1], 283, 283, false))
                     && store.put(channel, Guide.camera(0));
@@ -1037,7 +1045,7 @@ public class ControllerCheckActivity extends Activity {
 
         String text() {
             if (isButtons())
-                return "Press " + NAMES[m_name] + ".\n" + (m_name + 1) + " of " + NAMES.length + ". Nothing happens? Choose Skip.";
+                return "Press " + NAMES[m_name] + ".\n" + (m_name + 1) + " of " + NAMES.length + ". Not mapped, or nothing happens? Choose Skip.";
             if (m_measured)
                 return "Let go of the stick.";
             return "Camera " + (m_camera + 1) + " of " + CAMERAS.length + "\nPush the right stick all the way to the right and hold it there.";
@@ -1259,6 +1267,8 @@ public class ControllerCheckActivity extends Activity {
                 final android.graphics.Point size = screenSize();
                 m_paint.setStrokeWidth(dp(2));
                 for (int i = 0; i < Guide.SPOTS.length; i++) {
+                    if (m_guide.m_test.m_unused.contains(RazerTalk.BUTTONS[i]))
+                        continue;
                     m_paint.setStyle(m_guide.m_done[i] ? android.graphics.Paint.Style.FILL : android.graphics.Paint.Style.STROKE);
                     m_paint.setColor(Color.parseColor(m_guide.m_done[i] ? "#3ba935" : "#8a97a5"));
                     canvas.drawCircle(Guide.SPOTS[i][0] * size.x / 100 - at[0], Guide.SPOTS[i][1] * size.y / 100 - at[1], dp(18), m_paint);
