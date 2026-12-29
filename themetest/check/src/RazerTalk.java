@@ -88,6 +88,14 @@ final class RazerTalk {
         return message(READ_STICK, STICK_SIZE, TOUCH_PROFILE, stick);
     }
 
+    // Other values of a stick, seen to be answered. What they mean is not known,
+    // but one of them (82) is 50 for both sticks, as if it was a sensitivity
+    static final int[] STICK_VALUES = { 0x81, 0x82, 0x85 };
+
+    static byte[] readStickValue(int id, int stick) {
+        return message(0x0c00 | id, 4, TOUCH_PROFILE, stick);
+    }
+
     // Nine records, starting with the given one
     static byte[] readPage(int first) {
         return message(READ_PAGE, 80, TOUCH_PROFILE, first);
@@ -168,6 +176,14 @@ final class RazerTalk {
                 if (m[8] != TOUCH_PROFILE || m[9] != LEFT_STICK && m[9] != RIGHT_STICK)
                     return false;
                 size = STICK_SIZE;
+                used = 2;
+                break;
+            case 0x0c81:
+            case 0x0c82:
+            case 0x0c85:
+                if (m[8] != TOUCH_PROFILE || m[9] != LEFT_STICK && m[9] != RIGHT_STICK)
+                    return false;
+                size = 4;
                 used = 2;
                 break;
             case READ_PAGE:

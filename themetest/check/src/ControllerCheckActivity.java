@@ -183,7 +183,7 @@ public class ControllerCheckActivity extends Activity {
     private static class Recorder implements InputManager.InputDeviceListener {
         private static final int MAX_STATES = 12;
         private static final int MAX_EVENTS = 24;
-        private static final int MAX_LAYOUTS = 4;
+        private static final int MAX_LAYOUTS = 8;
         private static Recorder s_instance;
 
         final Context m_context;
@@ -322,6 +322,10 @@ public class ControllerCheckActivity extends Activity {
         void addLayout(String layout) {
             if (m_layouts.size() >= MAX_LAYOUTS)
                 m_layouts.remove(0);
+            if (!m_layouts.isEmpty()) {
+                final String changes = RazerLayout.changes(m_layouts.get(m_layouts.size() - 1), layout);
+                layout += "  changed since the layout before:" + (changes.isEmpty() ? " nothing\n" : "\n" + changes);
+            }
             m_layouts.add("at " + now() + "\n" + layout);
             save();
         }
@@ -505,11 +509,11 @@ public class ControllerCheckActivity extends Activity {
         content.addView(card);
 
         final TextView steps = text(
-            "1. In Razer Cortex, map both sticks and as many buttons as it allows. Start the game, then force stop Cortex.\n"
-            + "2. Do not unplug the controller. Choose Full test and wait until it asks for a button.\n"
-            + "3. Press the buttons that it asks for, one at a time. If nothing happens, choose Skip with your finger.\n"
-            + "4. Then it asks for the right stick, four times. Hold it to the right until it says to let go.\n"
-            + "5. When the last message shows, choose OK and Copy.", 15, color);
+            "1. Choose Clear. In Razer Cortex, start a game with both sticks mapped, then force stop Cortex. Do not unplug the controller.\n"
+            + "2. Choose Layout.\n"
+            + "3. In Cortex, change one option of the right stick, for example its sensitivity. Start the game again, then force stop Cortex.\n"
+            + "4. Choose Layout again. Repeat this for every option of the sticks that you find.\n"
+            + "5. Choose Copy.", 15, color);
         steps.setLineSpacing(dp(3), 1);
         steps.setPadding(dp(20), dp(16), dp(20), dp(16));
         content.addView(steps);
@@ -686,7 +690,9 @@ public class ControllerCheckActivity extends Activity {
             final String text = result;
             m_handler.post(() -> {
                 m_recorder.addLayout(text);
-                say("Layout " + m_recorder.m_layouts.size() + " saved");
+                // stays until it is closed, a short message is easy to miss
+                if (!isFinishing() && !isDestroyed())
+                    new android.app.AlertDialog.Builder(this).setMessage("Layout " + m_recorder.m_layouts.size() + " is saved.").setPositiveButton("OK", null).show();
             });
             m_handler.postDelayed(() -> {
                 m_reading = false;
