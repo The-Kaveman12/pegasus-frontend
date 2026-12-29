@@ -846,6 +846,28 @@ public class ControllerCheckActivity extends Activity {
             });
         }
 
+        // Notes what the command part sends by itself, for example for a button
+        // that Android does not get. Until the end of the test
+        private void listen(int ms) throws InterruptedException {
+            connected("listening", channel -> {
+                if (!(channel instanceof RazerUsb))
+                    return false;
+                final long end = android.os.SystemClock.uptimeMillis() + ms;
+                final byte[] report = new byte[64];
+                String last = "";
+                int count = 0;
+                while (m_orders.isEmpty() && android.os.SystemClock.uptimeMillis() < end) {
+                    final int size = ((RazerUsb) channel).listen(report, 200);
+                    final String text = size > 0 ? RazerReply.hex(report, size) : last;
+                    if (!text.equals(last) && ++count <= 60)
+                        note("sent by itself: " + text);
+                    last = text;
+                }
+                note("listened, " + count + " different reports");
+                return true;
+            });
+        }
+
         private void pending(boolean on) {
             m_recorder.m_saved.edit().putBoolean(PENDING, on).commit();
         }
@@ -859,6 +881,10 @@ public class ControllerCheckActivity extends Activity {
                     // something may be left from an earlier test
                     final boolean ok = (m_kind != FULL || putBack() && arrange()) && change(RazerTalk.TOUCH_PROFILE, false);
                     m_recorder.m_handler.post(() -> m_listener.started(ok));
+                    if (ok && m_kind == AS_IT_IS) {
+                        listen(30000);
+                        m_orders.offer(STOP);
+                    }
                     while (ok) {
                         final Integer order = m_orders.poll(m_kind == FULL ? 300 : 30, java.util.concurrent.TimeUnit.SECONDS);
                         if (order == null)

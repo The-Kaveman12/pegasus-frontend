@@ -85,6 +85,16 @@ final class RazerUsb implements RazerTalk.Channel, java.io.Closeable {
             message, message.length, 1000);
     }
 
+    // Waits for something that the controller sends by itself. This asks for
+    // nothing, and returns the number of bytes, or a negative number
+    int listen(byte[] report, int ms) {
+        for (int i = 0; i < m_part.getEndpointCount(); i++) {
+            if (m_part.getEndpoint(i).getDirection() == UsbConstants.USB_DIR_IN)
+                return m_link.bulkTransfer(m_part.getEndpoint(i), report, report.length, ms);
+        }
+        return -1;
+    }
+
     @Override
     public void pause(int ms) throws InterruptedException {
         Thread.sleep(ms);

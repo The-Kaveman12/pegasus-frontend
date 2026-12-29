@@ -81,12 +81,20 @@ final class RazerLayout {
                     .append(good ? values(data) : " no answer").append('\n');
             }
         }
+        // The same settings as a list, which can hold more than the buttons above
+        for (int first : new int[] { 0, 9, 18 }) {
+            final boolean ok = RazerTalk.ask(channel, RazerTalk.readPage(first), 2, data) && data[0] == 2;
+            out.append("    records from ").append(first).append(':').append(ok ? values(data) : " no answer").append('\n');
+        }
+        out.append("    profile in use: ").append(RazerTalk.currentProfile(channel)).append('\n');
         return out.toString();
     }
 
     // The lines that are different, both the old and the new one
     static String changes(String before, String after) {
-        final java.util.List<String> old = java.util.Arrays.asList(before.split("\n"));
+        // without what was noted about its own changes
+        final int end = before.indexOf("  changed since");
+        final java.util.List<String> old = java.util.Arrays.asList((end < 0 ? before : before.substring(0, end)).split("\n"));
         final java.util.List<String> now = java.util.Arrays.asList(after.split("\n"));
         final StringBuilder out = new StringBuilder();
         for (String line : now) {
