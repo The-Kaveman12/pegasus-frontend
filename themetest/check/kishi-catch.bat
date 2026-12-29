@@ -62,7 +62,7 @@ RES=$D/results.txt; LOG=$D/log.txt
 if [ "$1" != run ]; then
     if [ -f $D/pid ] && kill -0 $(cat $D/pid) 2>/dev/null; then kill -9 -$(cat $D/pid) 2>/dev/null; fi
     rm -f $D/stop $D/pid $RES $LOG $D/taps
-    setsid nohup sh $0 run >$LOG 2>&1 </dev/null &
+    setsid nohup sh $SHOPT $0 run >$LOG 2>&1 </dev/null &
     sleep 2
     if [ -f $D/pid ] && kill -0 $(cat $D/pid); then echo "STARTED"; else echo "NOT STARTED"; cat $LOG; fi
     exit
@@ -73,7 +73,7 @@ now() { typeset t=$EPOCHREALTIME; NOW=$(( (${t%.*} - S0) * 1000 + 10#${t#*.} / 1
 nap() { typeset f=00$(( $1 % 1000 )); sleep $(( $1 / 1000 )).${f: -3}; }
 until_ms() { now; [ $(( $1 - NOW )) -gt 60 ] && nap $(( $1 - NOW - 40 )); while now; [ $NOW -lt $1 ]; do :; done; }
 note() { now; echo "$NOW $*"; }
-say() { note "say: $1"; cmd activity broadcast -n "$R" --es say "$1" >/dev/null 2>&1; }
+say() { note "say: $1"; cmd notification post -S bigtext -t "Kishi script" kishi "$1" >/dev/null 2>&1; }
 last() { cmd activity broadcast -n "$R" ${1:+--es label "$1"} 2>&1 | sed -n 's/.*data="\(.*\)".*/\1/p'; }
 top() { dumpsys activity activities 2>/dev/null | grep -m1 -E 'topResumedActivity|mResumedActivity' | sed 's/.* u[0-9]* //; s/\/.*//'; }
 attached() { getevent -p 2>/dev/null | grep -q "$KISHI"; }

@@ -19,12 +19,12 @@ $BT/aapt2 link -o u.apk -I $PL --manifest AndroidManifest.xml 2>&1 | sed 's/^/RE
 adb logcat -c; open 1; adb unroot; sleep 4; adb wait-for-device; sleep 6; K KEYCODE_HOME
 echo "RES id $(adb shell id | cut -c1-60)"; adb shell getevent -lp | grep -E "add device|name:|MT_POSITION_[XY]|VOLUMEDOWN" | head -3 | sed 's/^/RES ev /'
 adb push tap.json /data/local/tmp/ >/dev/null; (adb shell uinput /data/local/tmp/tap.json >/dev/null 2>&1 &); sleep 2; adb shell mkdir -p /data/local/tmp/kishi; adb push kishi-catch.bat /data/local/tmp/kishi/ >/dev/null
-adb shell "cd /data/local/tmp/kishi && sed '1,/^:SCRIPT/d' kishi-catch.bat | tr -d '\r' > catch.sh && KISHI=virtio MAX=32 sh /data/local/tmp/kishi/catch.sh" | sed 's/^/RES start /'
+adb shell "cd /data/local/tmp/kishi && sed '1,/^:SCRIPT/d' kishi-catch.bat | tr -d '\r' > catch.sh && SHOPT=-x KISHI=virtio MAX=32 sh /data/local/tmp/kishi/catch.sh" | sed 's/^/RES start /'
 L(){ adb shell cat /data/local/tmp/kishi/log.txt; }
 for w in $(seq 1 60); do L | grep -q "say: Now start" && break; sleep 0.5; done; sleep 1; shot "toast"; sleep 30; shot "thanks"
 adb logcat -d -s FakeCortex | head -4 | cut -c1-150 | sed 's/^/RES touch /'
-for w in $(seq 1 70); do sleep 5; L | grep -qE "^[0-9]+ end" && break; done; sleep 2; shot "end"
-L | cut -c1-170 | sed 's/^/RES log /'
+sleep 12; adb shell cmd statusbar expand-notifications; sleep 2; shot "notes"; adb shell cmd statusbar collapse; for w in $(seq 1 12); do sleep 5; L | grep -qE "^[0-9]+ end" && break; done; sleep 2; shot "end"
+adb shell ps -ef | grep -E 'shell' | grep -vE 'ps -ef|adbd' | tail -12 | cut -c1-150 | sed 's/^/RES ps /'; L | grep -A400 'say: Thank' | grep -vE '^\+ (now|\[ [0-9]+ -lt|:$|typeset t=|NOW=)' | cut -c1-200 | tail -60 | sed 's/^/RES log /'
 adb root; sleep 4; adb wait-for-device; adb shell cat /data/data/$PKG/shared_prefs/controller_check.xml | grep -A60 'name="caught"' | sed 's/&#10;/\n/g' | head -4 | cut -c1-150 | sed 's/^/RES t /'
 adb logcat -d | grep -aE "FATAL|E AndroidRuntime" | head -20 | cut -c1-200 | sed 's/^/RES log /'
 for n in $(seq 1 $T); do convert s$n.png -resize 1000x1000 -quality 70 s$n.jpg; echo "BEGIN i$n"; base64 -w 2000 s$n.jpg; echo END; done
