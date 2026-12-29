@@ -16,7 +16,7 @@ prefs(){ echo "RES $1 $(adb shell cat /data/data/$PKG/shared_prefs/controller_ch
 SZ=$(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1); H=${SZ%x*}; W=${SZ#*x}; tap(){ adb shell input tap $((W*$1/1000)) $((H*$2/1000)); }
 FX="adb shell cat /data/data/$PKG/shared_prefs/fake.xml"; dump(){ $FX | grep -oE '"(s|b)[0-9]+">[0-9a-f]*' | sort | md5sum | cut -c1-8; }; prof(){ $FX | grep -oE '"p" value="[0-9]"'; }
 until3(){ for w in $(seq 1 60); do sleep 1; prof | grep -q 3 && break; done; sleep 1; }
-adb logcat -c; open 1; shot "page"; FT="400 100"; adb shell cat /data/data/$PKG/shared_prefs/fake.xml 2>/dev/null | head -c 0
+adb logcat -c; open 1; shot "page"; FT="523 100"; adb shell cat /data/data/$PKG/shared_prefs/fake.xml 2>/dev/null | head -c 0
 tap $FT; sleep 1; shot "placing"; until3; echo "RES during $(dump) $(prof)"
 adb shell uinput /data/local/tmp/touch.json & U=$!; sleep 7; shot "buttons"; sleep 7; shot "last button"; SK=$(adb shell "uiautomator dump /data/local/tmp/u.xml >/dev/null; cat /data/local/tmp/u.xml" | grep -oE 'text="Skip"[^>]*bounds="[^"]*"' | grep -oE '\[[0-9]+,[0-9]+\]' | head -1 | tr -d '[]'); echo "RES skip at $SK"; [ -n "$SK" ] && adb shell input tap $((${SK%,*}+40)) $((${SK#*,}+30)); sleep 1; shot "camera"; sleep 9; shot "moving"; wait $U; sleep 3; shot "ended"; echo "RES after $(dump) $(prof)"; K KEYCODE_BACK; sleep 1
 adb shell cat /data/data/$PKG/shared_prefs/controller_check.xml | grep -A60 'name="test"' | sed 's/&#10;/\n/g' | grep -B60 -m1 '</string>' | cut -c1-230 | sed 's/^/RES t /'
