@@ -73,6 +73,7 @@ public class TouchLayoutService extends Service {
     private int m_order = 0; // answers to older orders are ignored
     private int m_reconnects = 0;
     private String m_text = "";
+    private TouchOverlay m_overlay; // null: none
 
 
     // ---- Used by Pegasus ----
@@ -156,6 +157,7 @@ public class TouchLayoutService extends Service {
 
     @Override
     public void onDestroy() {
+        hideOverlay();
         unregisterReceiver(m_receiver);
         m_main.removeCallbacksAndMessages(null);
         m_thread.quitSafely();
@@ -178,6 +180,7 @@ public class TouchLayoutService extends Service {
                 m_wanted = true;
                 m_stopping = false;
                 m_reconnects = 0;
+                hideOverlay(); // of another game
                 // noted before anything is changed
                 if (!m_store.setActive(m_app)) {
                     show("");
@@ -190,6 +193,7 @@ public class TouchLayoutService extends Service {
                 m_wanted = !m_wanted;
                 break;
             default:
+                hideOverlay();
                 m_wanted = false;
                 m_stopping = true;
                 break;
@@ -197,6 +201,49 @@ public class TouchLayoutService extends Service {
         show(m_stopping || !m_wanted ? "Switching to normal buttons" : "Switching to touches");
         apply();
         return START_NOT_STICKY;
+    }
+
+    private void hideOverlay() {
+        if (m_overlay != null)
+            m_overlay.hide();
+        m_overlay = null;
+    }
+
+    private void showOverlay(boolean touches) {
+        if (m_overlay == null) {
+            final TouchLayout layout = m_store.load(m_app);
+            if (layout == null || !TouchBubble.isOn(m_store) || !TouchOverlay.isAllowed(this))
+                return;
+            m_overlay = new TouchOverlay(this, m_store, layout, new TouchOverlay.Listener() {
+                @Override
+                public void toggle() {
+                    startService(new Intent(TouchLayoutService.this, TouchLayoutService.class).setAction(TOGGLE));
+                }
+
+                @Override
+                public void open() {
+                    try {
+                        startActivity(openPegasus());
+                    }
+                    catch (RuntimeException e) {
+                        Log.w(TAG, "could not open Pegasus", e);
+                    }
+                }
+            });
+        }
+        m_overlay.show(touches);
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration config) {
+        super.onConfigurationChanged(config);
+        if (m_overlay != null)
+            m_overlay.screenChanged();
+    }
+
+    private Intent openPegasus() {
+        return new Intent(this, MainActivity.class)
+            .setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     }
 
     private void end() {
@@ -301,6 +348,7 @@ public class TouchLayoutService extends Service {
         }
         final String state = touches ? "Touch layout is on" : "Normal buttons are on";
         Toast.makeText(this, state, Toast.LENGTH_SHORT).show();
+        showOverlay(touches);
         show(text.length() > 0 ? state + ". " + text : state);
     }
 
@@ -317,8 +365,6 @@ public class TouchLayoutService extends Service {
     private void show(String text) {
         m_text = text;
         final int immutable = Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0;
-        final Intent open = new Intent(this, MainActivity.class)
-            .setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         final Intent toggle = new Intent(this, TouchLayoutService.class).setAction(TOGGLE);
         final Notification.Builder builder = Build.VERSION.SDK_INT >= 26
             ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
@@ -327,7 +373,7 @@ public class TouchLayoutService extends Service {
             .setContentTitle(label())
             .setContentText(m_text)
             .setStyle(new Notification.BigTextStyle().bigText(m_text))
-            .setContentIntent(PendingIntent.getActivity(this, 0, open, immutable))
+            .setContentIntent(PendingIntent.getActivity(this, 0, openPegasus(), immutable))
             .addAction(new Notification.Action.Builder(0, m_wanted ? "Use normal buttons" : "Use touches",
                 PendingIntent.getService(this, 1, toggle, immutable)).build())
             .build());

@@ -344,6 +344,8 @@ public class TouchLayoutsActivity extends Activity {
             m_focus = "";
             show();
         }));
+        final boolean bubble = TouchBubble.isOn(m_store) && TouchOverlay.isAllowed(this);
+        bar.addView(button(bubble ? "Bubble: on" : "Bubble: off", () -> setBubble(!bubble)));
         bar.addView(button("Backup", this::askBackup));
         bar.addView(button("Close", this::finish));
 
@@ -689,6 +691,41 @@ public class TouchLayoutsActivity extends Activity {
         m_focus = m_open.app;
         edit(m_open, layout);
         m_edit.setSaved(m_store.load(m_open.app));
+    }
+
+
+    // ---- Bubble ----
+
+    private void setBubble(boolean on) {
+        if (!m_store.set(TouchBubble.ON, on ? "1" : "")) {
+            say("Could not be saved");
+            return;
+        }
+        show();
+        if (!on || TouchOverlay.isAllowed(this))
+            return;
+        new AlertDialog.Builder(this)
+            .setMessage("The bubble is shown over your games while their touch layout is used. It can show where the buttons are, "
+                + "switch to normal buttons and open Pegasus.\n\nAndroid has to allow this: choose Pegasus in the list and allow it to be displayed over other apps.")
+            .setPositiveButton("Open settings", (dialog, which) -> {
+                try {
+                    startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + getPackageName())));
+                }
+                catch (android.content.ActivityNotFoundException e) {
+                    say("Android has no such page. Look for \"Display over other apps\" in its settings");
+                }
+            })
+            .setNegativeButton("Not now", null)
+            .show();
+    }
+
+    // Back from the settings of Android
+    @Override
+    protected void onRestart() {
+        super.onRestart();
+        if (m_editor == null && m_open == null)
+            show();
     }
 
 
