@@ -143,21 +143,24 @@ done < $D/taps
 i=0; while [ $i -lt $n ]; do note "tap ${WHEN[i]}: ${TAP[i]}"; i=$((i+1)); done
 [ $n = 0 ] && finish "The script stopped, it saw no touches. Start it again and use your finger in Cortex."
 
+# Stops by itself when the round is over: this shell ends if it waits for a
+# job that was killed
+over() { typeset c=; read -r c < $D/round; [ "$c" != "$1" ]; }
 replay() { typeset i=0; while [ $i -lt $n ]; do
     until_ms $((T0 + WHEN[i] - 350))
+    over $1 && return
     # never tap on something else
     if [ "$(top)" != $C ]; then echo "other app before tap $i" > $D/wrong; return; fi
-    until_ms $((T0 + WHEN[i])); input swipe ${TAP[i]}; i=$((i+1)); done; }
+    until_ms $((T0 + WHEN[i])); over $1 && return; input swipe ${TAP[i]}; i=$((i+1)); done; }
 
 COUNT=0; BAD=0
 round() { # $1 = when to stop Cortex, in ms after the last touch
     check_stop; attached || finish "The script stopped, the Kishi was disconnected."
-    COUNT=$((COUNT+1)); rm -f $D/wrong
+    COUNT=$((COUNT+1)); echo $COUNT > $D/round; rm -f $D/wrong
     cmd activity force-stop $C; input keyevent KEYCODE_HOME; sleep 1
-    launch; replay & typeset rp=$!
+    launch; replay $COUNT &
     until_ms $((T0 + LAST + $1)); typeset at=$((NOW - T0 - LAST))
-    cmd activity force-stop $C; now; typeset took=$((NOW - T0 - LAST - at))
-    kill $rp 2>/dev/null; wait $rp 2>/dev/null
+    cmd activity force-stop $C; echo 0 > $D/round; now; typeset took=$((NOW - T0 - LAST - at))
     typeset m=$(last "$COUNT at $at")
     if [ -f $D/wrong ]; then BAD=$((BAD+1)); note "round $COUNT: $(cat $D/wrong)"; [ $BAD -ge 3 ] && finish "The script stopped, Cortex did not look the same as the first time."; return; fi
     BAD=0; note "round $COUNT at $at, stopping took $took: $m"
