@@ -140,6 +140,33 @@ final class TouchLayout {
         return isStick(setting) ? number(setting, 10) / (float) RazerTalk.MAX_X : 0;
     }
 
+    // To start with, if there is no other: the usual places of a game with a camera
+    static TouchLayout basic() {
+        final TouchLayout out = new TouchLayout();
+        out.settings.add(moved(RazerTalk.stickSetting(RazerTalk.LEFT_STICK, 0, 0, 283, 283, false), .14f, .72f));
+        out.settings.add(moved(RazerTalk.stickSetting(RazerTalk.RIGHT_STICK, 0, 0, RazerTalk.MAX_X / 2, RazerTalk.MAX_Y / 2, true), .62f, .45f));
+        final float[][] places = {
+            { 0x20, .90f, .82f }, { 0x21, .955f, .64f }, { 0x22, .845f, .64f }, { 0x23, .90f, .46f },
+            { 0x30, .06f, .12f }, { 0x26, .06f, .28f }, { 0x31, .94f, .12f }, { 0x27, .94f, .28f },
+            { 0x2c, .33f, .68f }, { 0x2d, .33f, .92f }, { 0x2e, .275f, .80f }, { 0x2f, .385f, .80f },
+            { 0x28, .22f, .40f }, { 0x29, .78f, .88f }, { 0x3b, .40f, .27f }, { 0x2a, .50f, .27f },
+        };
+        for (float[] place : places) {
+            final byte[] setting = moved(RazerTalk.touchSetting((int) place[0], 0, 0), place[1], place[2]);
+            out.settings.add(setting);
+            if (setting[1] != RazerTalk.AIM_BUTTON)
+                continue;
+            // A can be set in either of two ways, and only the one that is already in
+            // use in the controller can be written
+            final byte[] aim = setting.clone();
+            aim[2] = RazerTalk.AIM_LAYER;
+            out.settings.add(aim);
+        }
+        out.unused.add(key(false, 0x10));
+        out.unused.add(key(false, 0x11));
+        return out;
+    }
+
     String toText() {
         final StringBuilder out = new StringBuilder(HEAD).append('\n');
         out.append("enabled ").append(enabled ? 1 : 0).append('\n');

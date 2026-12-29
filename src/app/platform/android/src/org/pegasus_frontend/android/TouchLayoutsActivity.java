@@ -84,6 +84,9 @@ public class TouchLayoutsActivity extends Activity {
     private LinearLayout m_page;
 
     private static final int PICK_PICTURE = 1;
+    private static final int SAVE_BACKUP = 2;
+    private static final int OPEN_BACKUP = 3;
+    private static final int MAX_BACKUP = 1 << 20;
     // Only while a layout is changed
     private TouchEdit m_edit;
     private TouchEditorView m_editor;
@@ -246,10 +249,7 @@ public class TouchLayoutsActivity extends Activity {
             getWindow().setAttributes(params);
         }
         setContentView(m_page);
-        getWindow().getDecorView().setSystemUiVisibility(
-            View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_FULLSCREEN
-            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        hideBars();
 
         show();
         restore(state);
@@ -261,6 +261,21 @@ public class TouchLayoutsActivity extends Activity {
                     show();
             });
         }).start();
+    }
+
+    private void hideBars() {
+        getWindow().getDecorView().setSystemUiVisibility(
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_FULLSCREEN
+            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+    }
+
+    // They come back when another app was in front, such as the one to choose a file
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused)
+            hideBars();
     }
 
     @Override
@@ -329,6 +344,7 @@ public class TouchLayoutsActivity extends Activity {
             m_focus = "";
             show();
         }));
+        bar.addView(button("Backup", this::askBackup));
         bar.addView(button("Close", this::finish));
 
         content.addView(text(m_games.isEmpty() ? "Looking for games..."
@@ -370,14 +386,20 @@ public class TouchLayoutsActivity extends Activity {
             bar.addView(edit);
         bar.addView(take);
         if (layout == null) {
+            bar.addView(button("Basic layout", () -> {
+                if (!m_store.save(game.app, TouchLayout.basic()))
+                    say("The layout could not be saved");
+                show();
+            }));
             bar.addView(button("Copy from a game", () -> askCopy(game)));
             bar.addView(button("Back", this::onBackPressed));
             final TextView steps = text(
                 "This game has no touch layout yet.\n\n"
+                + "Choose Basic layout or copy the one of another game, then move the buttons to their places with Edit.\n\n"
+                + "Or take one that you made with Razer Cortex:\n"
                 + "1. Start the game once with Razer Cortex, so that its layout is in the controller.\n"
                 + "2. Force stop Cortex. Keep the controller connected.\n"
                 + "3. Come back here and choose Take from controller.\n\n"
-                + "Or copy the layout of another game, and move the buttons with Edit.\n\n"
                 + "Some online games do not allow mapped touches and could ban an account.", 15, m_color);
             steps.setLineSpacing(dp(3), 1);
             content.addView(steps);
@@ -583,9 +605,15 @@ public class TouchLayoutsActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request != PICK_PICTURE || result != RESULT_OK || data == null || data.getData() == null || m_open == null)
+        if (result != RESULT_OK || data == null || data.getData() == null)
             return;
         final Uri from = data.getData();
+        if (request == SAVE_BACKUP)
+            saveBackup(from);
+        else if (request == OPEN_BACKUP)
+            openBackup(from);
+        if (request != PICK_PICTURE || m_open == null)
+            return;
         final String app = m_open.app;
         new Thread(() -> {
             String problem = null;
@@ -661,6 +689,103 @@ public class TouchLayoutsActivity extends Activity {
         m_focus = m_open.app;
         edit(m_open, layout);
         m_edit.setSaved(m_store.load(m_open.app));
+    }
+
+
+    // ---- Backup ----
+
+    private void askBackup() {
+        new AlertDialog.Builder(this)
+            .setTitle("Backup of all layouts")
+            .setItems(new String[] { "Save to a file", "Bring back from a file" }, (dialog, which) -> {
+                final boolean save = which == 0;
+                if (save && m_store.all().isEmpty()) {
+                    say("There are no layouts yet");
+                    return;
+                }
+                final Intent intent = new Intent(save ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType(save ? "text/plain" : "*/*");
+                if (save)
+                    intent.putExtra(Intent.EXTRA_TITLE, "pegasus-touch-layouts.txt");
+                try {
+                    startActivityForResult(intent, save ? SAVE_BACKUP : OPEN_BACKUP);
+                }
+                catch (android.content.ActivityNotFoundException e) {
+                    say("There is no app to choose a file");
+                }
+            })
+            .setNegativeButton("Cancel", null)
+            .show();
+    }
+
+    private void saveBackup(Uri to) {
+        new Thread(() -> {
+            String result;
+            final java.util.Map<String, TouchLayout> layouts = m_store.all();
+            // with "wt" nothing stays of a longer file that was there before
+            try (java.io.OutputStream out = getContentResolver().openOutputStream(to, "wt")) {
+                out.write(TouchBackup.toText(layouts).getBytes("UTF-8"));
+                result = "Saved the layouts of " + games(layouts.size()) + ". The pictures are not part of it";
+            }
+            catch (IOException | RuntimeException e) {
+                result = "The backup could not be saved";
+            }
+            final String text = result;
+            runOnUiThread(() -> say(text));
+        }).start();
+    }
+
+    private static String games(int count) {
+        return count + (count == 1 ? " game" : " games");
+    }
+
+    private void openBackup(Uri from) {
+        new Thread(() -> {
+            java.util.Map<String, TouchLayout> found = null;
+            try (java.io.InputStream in = getContentResolver().openInputStream(from)) {
+                final java.io.ByteArrayOutputStream text = new java.io.ByteArrayOutputStream();
+                final byte[] buffer = new byte[4096];
+                int count;
+                while (text.size() <= MAX_BACKUP && (count = in.read(buffer)) > 0)
+                    text.write(buffer, 0, count);
+                if (text.size() <= MAX_BACKUP)
+                    found = TouchBackup.parse(text.toString("UTF-8"));
+            }
+            catch (IOException | RuntimeException e) {
+                // told below
+            }
+            final java.util.Map<String, TouchLayout> layouts = found;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed())
+                    return;
+                if (layouts == null)
+                    say("This is not a backup of touch layouts, or it is damaged");
+                else
+                    askRestore(layouts);
+            });
+        }).start();
+    }
+
+    private void askRestore(java.util.Map<String, TouchLayout> layouts) {
+        int replaced = 0;
+        for (String app : layouts.keySet()) {
+            if (m_store.load(app) != null)
+                replaced++;
+        }
+        new AlertDialog.Builder(this)
+            .setMessage("Bring back the layouts of " + games(layouts.size()) + "?"
+                + (replaced > 0 ? " This replaces the layouts you have now for " + games(replaced) + "." : ""))
+            .setPositiveButton("Bring back", (dialog, which) -> {
+                int failed = 0;
+                for (java.util.Map.Entry<String, TouchLayout> entry : layouts.entrySet()) {
+                    if (!m_store.save(entry.getKey(), entry.getValue()))
+                        failed++;
+                }
+                say(failed == 0 ? "The layouts are back" : "Could not be saved for " + games(failed));
+                show();
+            })
+            .setNegativeButton("Cancel", null)
+            .show();
     }
 
 

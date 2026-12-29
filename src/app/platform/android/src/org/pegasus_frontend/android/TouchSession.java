@@ -89,12 +89,15 @@ final class TouchSession {
     private boolean put(List<byte[]> settings, boolean remember, List<String> left_alone) throws InterruptedException {
         final Map<String, String> first = first();
         final List<byte[]> changes = new ArrayList<>();
+        final List<String> done = new ArrayList<>();
         for (byte[] setting : settings) {
             final byte[] now = RazerTalk.currentSetting(m_channel, setting);
             if (now == null) {
                 m_notes.add("The controller does not answer");
                 return false;
             }
+            if (RazerTalk.isWritable(now))
+                done.add(TouchLayout.name(TouchLayout.key(setting)));
             if (Arrays.equals(now, setting))
                 continue;
             // An unused control could not be made unused again, so it stays as it is
@@ -106,6 +109,8 @@ final class TouchSession {
             if (!first.containsKey(TouchLayout.key(now)))
                 first.put(TouchLayout.key(now), RazerReply.hex(now, now.length));
         }
+        // A has two settings, and one of them is enough
+        left_alone.removeAll(done);
         if (remember && !changes.isEmpty()) {
             final StringBuilder text = new StringBuilder();
             for (String hex : first.values())

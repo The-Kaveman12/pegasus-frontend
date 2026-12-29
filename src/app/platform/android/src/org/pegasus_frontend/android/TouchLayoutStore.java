@@ -37,7 +37,7 @@ final class TouchLayoutStore implements RazerStore.Memory {
         m_dir = new File(context.getFilesDir(), "touch-layouts");
     }
 
-    private static boolean isPackage(String name) {
+    static boolean isPackage(String name) {
         return name != null && name.matches("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)*");
     }
 
@@ -80,6 +80,19 @@ final class TouchLayoutStore implements RazerStore.Memory {
     // Null if there is none
     TouchLayout load(String app) {
         return isPackage(app) ? TouchLayout.parse(readText(file(app))) : null;
+    }
+
+    // By the name of the app
+    java.util.Map<String, TouchLayout> all() {
+        final java.util.Map<String, TouchLayout> out = new java.util.TreeMap<>();
+        final String[] names = m_dir.list();
+        for (String name : names != null ? names : new String[0]) {
+            final String app = name.endsWith(".layout") ? name.substring(0, name.length() - 7) : "";
+            final TouchLayout layout = load(app);
+            if (layout != null)
+                out.put(app, layout);
+        }
+        return out;
     }
 
     boolean save(String app, TouchLayout layout) {
