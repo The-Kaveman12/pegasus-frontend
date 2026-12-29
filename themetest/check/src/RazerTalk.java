@@ -120,16 +120,16 @@ final class RazerTalk {
         return message(setting.length == STICK_SIZE ? WRITE_STICK : WRITE_BUTTON, setting.length, values);
     }
 
-    // Only in the touch profile, and only a touch (13) or for buttons also an
-    // unused touch (00). The size (5 or 12) counts what comes after it
+    // Only in the touch profile, and only a touch (13). The controller refuses
+    // to write an unused one (00). The size (5 or 12) counts what comes after it
     static boolean isWritable(byte[] s) {
         final boolean stick = s.length == STICK_SIZE;
-        if (!stick && s.length != SETTING_SIZE || s[0] != TOUCH_PROFILE || s[2] != 0 || s[4] != s.length - 5
+        if (!stick && s.length != SETTING_SIZE || s[0] != TOUCH_PROFILE || s[2] != 0 || s[3] != 0x13 || s[4] != s.length - 5
             || number(s, 5) > MAX_X || number(s, 7) > MAX_Y || (s[9] & 0xff) != 0xfa)
             return false;
         if (stick) {
             // never more than Razer's app was seen to use: half of the screen
-            return (s[1] == LEFT_STICK || s[1] == RIGHT_STICK) && s[3] == 0x13
+            return (s[1] == LEFT_STICK || s[1] == RIGHT_STICK)
                 && number(s, 10) >= 1 && number(s, 10) <= MAX_X / 2
                 && number(s, 12) >= 1 && number(s, 12) <= MAX_Y / 2
                 && (s[14] == 0 || s[14] == 2) && s[15] == 0 && s[16] == 0;
@@ -137,7 +137,7 @@ final class RazerTalk {
         boolean known = false;
         for (int button : BUTTONS)
             known |= s[1] == button;
-        return known && (s[3] == 0x13 || s[3] == 0);
+        return known;
     }
 
     static byte[] readProfile() {
