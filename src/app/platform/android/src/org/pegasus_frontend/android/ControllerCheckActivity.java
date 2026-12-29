@@ -70,8 +70,6 @@ import org.json.JSONArray;
 // is sent anywhere, and serial numbers are left out. Opened from the settings
 // through pegasus-controller-check://open?dark=<0 or 1>.
 public class ControllerCheckActivity extends Activity {
-    private static final int RAZER = 0x1532;
-
     private final Runnable m_refresh = this::refresh;
     private final Handler m_handler = new Handler(Looper.getMainLooper());
     private Recorder m_recorder;
@@ -92,7 +90,7 @@ public class ControllerCheckActivity extends Activity {
 
     private static boolean isExternal(InputDevice device) {
         final String name = String.valueOf(device.getName()).toLowerCase(Locale.ROOT);
-        return device.getVendorId() == RAZER || name.contains("razer") || name.contains("kishi")
+        return device.getVendorId() == RazerUsb.VENDOR || name.contains("razer") || name.contains("kishi")
             || Build.VERSION.SDK_INT >= 29 && device.isExternal();
     }
 
@@ -606,14 +604,6 @@ public class ControllerCheckActivity extends Activity {
     private android.content.BroadcastReceiver m_permission;
     private boolean m_reading = false;
 
-    private static UsbDevice findController(UsbManager manager) {
-        for (UsbDevice device : manager.getDeviceList().values()) {
-            if (device.getVendorId() == RAZER)
-                return device;
-        }
-        return null;
-    }
-
     private void say(String message) {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show();
     }
@@ -627,7 +617,7 @@ public class ControllerCheckActivity extends Activity {
     private void withController(Task task) {
         m_task = task;
         final UsbManager manager = (UsbManager) getSystemService(USB_SERVICE);
-        final UsbDevice device = manager != null ? findController(manager) : null;
+        final UsbDevice device = manager != null ? RazerUsb.find(manager) : null;
         if (device == null) {
             say("No Razer controller found on USB");
             return;
@@ -641,7 +631,7 @@ public class ControllerCheckActivity extends Activity {
                 @Override
                 public void onReceive(Context context, Intent intent) {
                     // asks the system again, the content of the message is not trusted
-                    final UsbDevice found = findController(manager);
+                    final UsbDevice found = RazerUsb.find(manager);
                     if (found != null && manager.hasPermission(found))
                         m_task.run(manager, found);
                     else
@@ -654,23 +644,6 @@ public class ControllerCheckActivity extends Activity {
         final int mutable = Build.VERSION.SDK_INT >= 31 ? android.app.PendingIntent.FLAG_MUTABLE : 0;
         manager.requestPermission(device, android.app.PendingIntent.getBroadcast(
             this, 0, new Intent(PERMISSION).setPackage(getPackageName()), mutable));
-    }
-
-    private static UsbInterface commandPart(UsbDevice device) {
-        for (int i = 0; i < device.getInterfaceCount(); i++) {
-            final UsbInterface part = device.getInterface(i);
-            if (part.getId() == 3 && part.getInterfaceClass() == UsbConstants.USB_CLASS_HID)
-                return part;
-        }
-        return null;
-    }
-
-    // The standard request for reading a message (GET_REPORT)
-    private static int getReply(android.hardware.usb.UsbDeviceConnection link, UsbInterface part, byte[] data) {
-        final int GET_REPORT = 0x01;
-        final int FEATURE = 0x03;
-        final int CLASS_FROM_INTERFACE = UsbConstants.USB_DIR_IN | UsbConstants.USB_TYPE_CLASS | 0x01;
-        return link.controlTransfer(CLASS_FROM_INTERFACE, GET_REPORT, FEATURE << 8, part.getId(), data, data.length, 1000);
     }
 
     private void readLayout(UsbManager manager, UsbDevice device) {
@@ -702,55 +675,8 @@ public class ControllerCheckActivity extends Activity {
         }).start();
     }
 
-    // The part of the controller that takes commands
-    private static class CommandPart implements RazerTalk.Channel, java.io.Closeable {
-        private final android.hardware.usb.UsbDeviceConnection m_link;
-        private final UsbInterface m_part;
-
-        CommandPart(UsbManager manager, UsbDevice device) throws java.io.IOException {
-            m_part = commandPart(device);
-            if (m_part == null)
-                throw new java.io.IOException("this controller has no known command part");
-            m_link = manager.openDevice(device);
-            if (m_link == null)
-                throw new java.io.IOException("could not open the controller");
-            if (!m_link.claimInterface(m_part, true)) {
-                m_link.close();
-                throw new java.io.IOException("in use by another app, force stop Razer Cortex and try again");
-            }
-        }
-
-        @Override
-        public int send(byte[] message) {
-            // The only place that sends anything to the controller
-            final int SET_REPORT = 0x09;
-            final int FEATURE = 0x03;
-            final int CLASS_TO_INTERFACE = UsbConstants.USB_DIR_OUT | UsbConstants.USB_TYPE_CLASS | 0x01;
-            if (!RazerTalk.isAllowed(message))
-                return -1;
-            return m_link.controlTransfer(CLASS_TO_INTERFACE, SET_REPORT, FEATURE << 8, m_part.getId(),
-                message, message.length, 500);
-        }
-
-        @Override
-        public int receive(byte[] message) {
-            return getReply(m_link, m_part, message);
-        }
-
-        @Override
-        public void pause(int ms) throws InterruptedException {
-            Thread.sleep(ms);
-        }
-
-        @Override
-        public void close() {
-            m_link.releaseInterface(m_part);
-            m_link.close();
-        }
-    }
-
     private static String storedLayout(UsbManager manager, UsbDevice device) throws InterruptedException {
-        try (CommandPart part = new CommandPart(manager, device)) {
+        try (RazerUsb part = new RazerUsb(manager, device)) {
             return RazerLayout.read(part);
         }
         catch (java.io.IOException e) {
@@ -1296,11 +1222,11 @@ public class ControllerCheckActivity extends Activity {
     }
 
     private void startTouchTest(UsbManager manager, UsbDevice device) {
-        beginTouchTest(() -> new CommandPart(manager, device), TouchTest.AS_IT_IS);
+        beginTouchTest(() -> new RazerUsb(manager, device), TouchTest.AS_IT_IS);
     }
 
     private void startFullTest(UsbManager manager, UsbDevice device) {
-        beginTouchTest(() -> new CommandPart(manager, device), TouchTest.FULL);
+        beginTouchTest(() -> new RazerUsb(manager, device), TouchTest.FULL);
     }
 
     private void beginTouchTest(TouchTest.Opener opener, int kind) {
@@ -1377,9 +1303,9 @@ public class ControllerCheckActivity extends Activity {
         if (manager == null || TouchTest.s_running != null
             || !m_recorder.m_saved.getBoolean(TouchTest.PENDING, false) && !TouchTest.isLayoutChanged(m_recorder))
             return;
-        final UsbDevice device = findController(manager);
+        final UsbDevice device = RazerUsb.find(manager);
         if (device != null)
-            withController((usb, found) -> beginTouchTest(() -> new CommandPart(usb, found), TouchTest.ONLY_BACK));
+            withController((usb, found) -> beginTouchTest(() -> new RazerUsb(usb, found), TouchTest.ONLY_BACK));
     }
 
     private interface PadMaker {

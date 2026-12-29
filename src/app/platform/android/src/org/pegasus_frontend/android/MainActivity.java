@@ -160,6 +160,14 @@ public class MainActivity extends org.qtproject.qt5.android.bindings.QtActivity 
     }
 
 
+    // Back from a game: the controller gets its normal buttons back
+    @Override
+    protected void onResume() {
+        super.onResume();
+        TouchLayoutService.gameEnds(this);
+    }
+
+
     // Shows the code of controller buttons that Pegasus has no use for,
     // which helps to find out what a vendor specific button sends
     @Override
@@ -358,6 +366,9 @@ public class MainActivity extends org.qtproject.qt5.android.bindings.QtActivity 
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             m_self.startActivity(intent);
+            // Pegasus still counts as visible here, so it may start a service
+            TouchLayoutService.gameStarts(m_self, intent.getComponent() != null
+                ? intent.getComponent().getPackageName() : intent.getPackage());
         }
         catch (Exception e) {
             return e.toString() + ": " + e.getMessage();

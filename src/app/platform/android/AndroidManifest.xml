@@ -103,6 +103,26 @@
             android:process=":check"
             android:exported="false" />
 
+        <!-- Touch layouts for the controller. Not in the process of the UI, as that is large and can be closed during a game -->
+        <activity
+            android:name=".TouchLayoutsActivity"
+            android:label="Touch layouts"
+            android:exported="false"
+            android:process=":pad"
+            android:screenOrientation="userLandscape"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboard|keyboardHidden|navigation"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="pegasus-touch-layouts" />
+            </intent-filter>
+        </activity>
+        <service
+            android:name=".TouchLayoutService"
+            android:process=":pad"
+            android:exported="false" />
+
         <!-- Separate process, so that it stays small and does not load the UI -->
         <service
             android:name=".ControllerButtonService"
