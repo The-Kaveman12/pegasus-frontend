@@ -1,9 +1,14 @@
 package org.pegasus_frontend.android;
-// stand-in for the controller, tests only
+// stand-in for the controller, tests only. Its memory survives the app, as the real one does
 class FakePart implements RazerTalk.Channel {
-    static int s_profile = 1; private byte[] m_reply = new byte[90];
-    public int send(byte[] q) { if (!RazerTalk.isAllowed(q)) return -1; m_reply = q.clone(); m_reply[0] = 2;
-        if (q[7] == 4) { s_profile = q[8]; android.util.Log.i("FakePart", "profile " + s_profile); } else m_reply[8] = (byte) s_profile; return 90; }
+    private final android.content.SharedPreferences m; private byte[] m_reply = new byte[90];
+    FakePart(android.content.Context c) { m = c.getSharedPreferences("fake", 0); }
+    public int send(byte[] q) { if (!RazerTalk.isAllowed(q)) return -1; m_reply = q.clone(); m_reply[0] = 2; int c = (q[6] & 255) << 8 | q[7] & 255;
+        if (c == 0x0504) { m.edit().putInt("p", q[8]).commit(); android.util.Log.i("FakePart", "profile " + q[8]); }
+        if (c == 0x0584) m_reply[8] = (byte) m.getInt("p", 1);
+        if (c == 0x020c) { String h = ""; for (int i = 8; i < 18; i++) h += String.format("%02x", q[i]); m.edit().putString("a", h).commit(); android.util.Log.i("FakePart", "A " + h); }
+        if (c == 0x028c) { String h = m.getString("a", "032000130501180f3bfa"); for (int i = 0; i < 10; i++) m_reply[8 + i] = (byte) Integer.parseInt(h.substring(2 * i, 2 * i + 2), 16); }
+        return 90; }
     public int receive(byte[] d) { System.arraycopy(m_reply, 0, d, 0, 90); return 90; }
     public void pause(int ms) throws InterruptedException { Thread.sleep(ms); }
 }

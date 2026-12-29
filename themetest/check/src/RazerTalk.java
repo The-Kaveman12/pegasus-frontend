@@ -19,7 +19,7 @@ package org.pegasus_frontend.android;
 
 
 // Talks to the controller in the common 90 byte format of Razer devices. Only
-// the three commands below can be sent, everything else is refused
+// the commands below can be sent, everything else is refused
 final class RazerTalk {
     interface Channel {
         // both return the number of bytes, or a negative number
@@ -32,9 +32,16 @@ final class RazerTalk {
     static final int TOUCH_PROFILE = 3;
 
     private static final int READ_BUTTON = 0x028c;
+    private static final int WRITE_BUTTON = 0x020c;
     private static final int READ_PROFILE = 0x0584;
     private static final int USE_PROFILE = 0x0504;
     private static final int TRIES = 15;
+
+    // The one button that can be written: A, in the touch profile
+    static final int BUTTON_A = 0x20;
+    static final int SETTING_SIZE = 10;
+    static final int MAX_X = 2048; // of the phone held upright
+    static final int MAX_Y = 4096;
 
     private RazerTalk() {}
 
@@ -64,6 +71,28 @@ final class RazerTalk {
         return message(READ_BUTTON, 10, profile, button);
     }
 
+    // A setting is: profile, button, layer, type, size, x (2), y (2), 250
+    static byte[] touchSetting(int x, int y) {
+        return new byte[] { TOUCH_PROFILE, BUTTON_A, 0, 0x13, 5,
+            (byte) (x >> 8), (byte) x, (byte) (y >> 8), (byte) y, (byte) 0xfa };
+    }
+
+    static byte[] writeButton(byte[] setting) {
+        final int[] values = new int[SETTING_SIZE];
+        for (int i = 0; i < SETTING_SIZE; i++)
+            values[i] = setting[i];
+        return message(WRITE_BUTTON, SETTING_SIZE, values);
+    }
+
+    // Only a touch (13) or an unused touch (00) for A in the touch profile
+    static boolean isWritable(byte[] s) {
+        return s.length == SETTING_SIZE && s[0] == TOUCH_PROFILE && s[1] == BUTTON_A && s[2] == 0
+            && (s[3] == 0x13 || s[3] == 0) && s[4] == 5
+            && ((s[5] & 0xff) << 8 | s[6] & 0xff) <= MAX_X
+            && ((s[7] & 0xff) << 8 | s[8] & 0xff) <= MAX_Y
+            && (s[9] & 0xff) == 0xfa;
+    }
+
     static byte[] readProfile() {
         return message(READ_PROFILE, 1);
     }
@@ -83,10 +112,16 @@ final class RazerTalk {
         final int size, used;
         switch (command(m)) {
             case READ_BUTTON:
-                if (m[8] < 1 || m[8] > 3 || m[9] < 0)
+                if (m[8] < 1 || m[8] > 3)
                     return false;
                 size = 10;
                 used = 2;
+                break;
+            case WRITE_BUTTON:
+                if (!isWritable(java.util.Arrays.copyOfRange(m, 8, 8 + SETTING_SIZE)))
+                    return false;
+                size = SETTING_SIZE;
+                used = SETTING_SIZE;
                 break;
             case READ_PROFILE:
                 size = 1;
@@ -129,6 +164,21 @@ final class RazerTalk {
                 return true;
         }
         return false;
+    }
+
+    // The setting of A in the touch profile, or null
+    static byte[] currentSetting(Channel channel) throws InterruptedException {
+        final byte[] data = new byte[RazerReply.SIZE];
+        if (!ask(channel, readButton(TOUCH_PROFILE, BUTTON_A), 2, data) || data[0] != 2)
+            return null;
+        return java.util.Arrays.copyOfRange(data, 8, 8 + SETTING_SIZE);
+    }
+
+    // Writes the setting and reads it again
+    static boolean write(Channel channel, byte[] setting) throws InterruptedException {
+        final byte[] data = new byte[RazerReply.SIZE];
+        return ask(channel, writeButton(setting), 2, data) && data[0] == 2
+            && java.util.Arrays.equals(setting, currentSetting(channel));
     }
 
     // The number of the profile in use, or -1

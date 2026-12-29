@@ -12,14 +12,16 @@ adb push pad.json touch.json /data/local/tmp/ >/dev/null
 open(){ adb shell "am start -n $PKG/.ControllerCheckActivity -a android.intent.action.VIEW -d 'pegasus-controller-check://open?dark=$1'" >/dev/null; sleep 4; }
 adb shell settings put system user_rotation 1; adb shell settings put system accelerometer_rotation 0
 K(){ for x in "$@"; do adb shell input keyevent $x; done; }; E=KEYCODE_ENTER; RT=KEYCODE_DPAD_RIGHT
-prefs(){ adb shell cat /data/data/$PKG/shared_prefs/controller_check.xml | grep -o 'touch_test_pending" value="[a-z]*"' | sed "s/^/RES $1 /"; }
-adb logcat -c; open 1; shot "page"
-SZ=$(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1); H=${SZ%x*}; W=${SZ#*x}
-adb shell input tap $((W*67/100)) $((H*10/100)); sleep 2; prefs "during:"; shot "test on"
-adb shell uinput /data/local/tmp/touch.json & sleep 4; adb shell input tap 1700 300; sleep 1; shot "dots"; wait $!; sleep 1
-adb shell input tap $((W/2)) $((H*60/100)); sleep 1; shot "stopped"; prefs "after stop:"
-adb shell input tap $((W*67/100)) $((H*10/100)); sleep 2; adb shell uinput /data/local/tmp/pad.json & sleep 5; shot "normal button during test"; wait $!; K KEYCODE_HOME; sleep 2; prefs "after home:"
-adb shell cat /data/data/$PKG/shared_prefs/controller_check.xml | grep -A40 'name="test"' | grep -B40 -m1 '</string>' | sed 's/^/RES t /'
+prefs(){ echo "RES $1 $(adb shell cat /data/data/$PKG/shared_prefs/controller_check.xml | grep -oE 'touch_test_pending" value="[a-z]*"|(old|new)_setting">[0-9a-f]*' | tr '\n' ' ') | controller: $(adb shell cat /data/data/$PKG/shared_prefs/fake.xml | grep -oE '>[0-9a-f]{20}|value="[0-9]"' | tr '\n' ' ')"; }
+SZ=$(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1); H=${SZ%x*}; W=${SZ#*x}; tap(){ adb shell input tap $((W*$1/1000)) $((H*$2/1000)); }
+adb logcat -c; open 1; shot "page"; MA="720 100"; TT="602 100"
+tap $MA; sleep 1; shot "choose"; tap 648 500; sleep 2; prefs "during:"; adb shell uinput /data/local/tmp/touch.json & sleep 4; shot "moved"; wait $!; tap 500 600; sleep 1; shot "stopped"; prefs "after stop:"
+tap $MA; sleep 1; tap 500 600; sleep 1; prefs "cancelled:"; shot "cancelled"
+tap $MA; sleep 1; tap 100 200; sleep 2; prefs "during 2:"; adb shell am force-stop $PKG; sleep 1; prefs "killed:"; open 0; sleep 2; prefs "reopened:"
+tap $MA; sleep 1; tap 900 850; sleep 2; prefs "during 3:"; K KEYCODE_HOME; sleep 2; prefs "after home:"
+open 0; tap $TT; sleep 2; shot "touch test"; tap 500 600; sleep 2; prefs "after touch test:"
+adb shell cat /data/data/$PKG/shared_prefs/controller_check.xml | grep -A60 'name="test"' | sed 's/&#10;/\n/g' | grep -B60 -m1 '</string>' | sed 's/^/RES t /'
+adb logcat -d | grep -aE "FakePart" | sed 's/.*FakePart: /RES fake /'
 adb logcat -d | grep -aE "FATAL|E AndroidRuntime" | head -20 | cut -c1-200 | sed 's/^/RES log /'
 for n in $(seq 1 $T); do convert s$n.png -resize 1000x1000 -quality 70 s$n.jpg; echo "BEGIN i$n"; base64 -w 2000 s$n.jpg; echo END; done
 true
