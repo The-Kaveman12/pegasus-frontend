@@ -359,7 +359,8 @@ public class ControllerCheckActivity extends Activity {
                 out.append("\nButton settings stored in the controller:\n");
             for (int i = 0; i < m_layouts.size(); i++)
                 out.append("  ").append(i + 1).append(". ").append(m_layouts.get(i)).append('\n');
-            for (int i = m_states.size() - 1; i >= 0; i--)
+            // the newest ones and the first one tell enough
+            for (int i = m_states.size() - 1; i >= 0; i = i > 0 && i <= m_states.size() - 2 ? 0 : i - 1)
                 out.append("\n#").append(i + 1).append(' ').append(m_states.get(i));
             return out.toString();
         }
@@ -493,9 +494,10 @@ public class ControllerCheckActivity extends Activity {
         bar.addView(copy);
         m_watch_button = button("Watch", surface, accent, color, color_on, v -> toggleWatch());
         bar.addView(m_watch_button);
-        bar.addView(button("Read layout", surface, accent, color, color_on, v -> withController(this::readLayout)));
+        bar.addView(button("Layout", surface, accent, color, color_on, v -> withController(this::readLayout)));
         bar.addView(button("Touch test", surface, accent, color, color_on, v -> withController(this::startTouchTest)));
-        bar.addView(button("Start over", surface, accent, color, color_on, v -> m_recorder.clear()));
+        bar.addView(button("Move A", surface, accent, color, color_on, v -> withController(this::chooseSpot)));
+        bar.addView(button("Clear", surface, accent, color, color_on, v -> m_recorder.clear()));
         bar.addView(button("Close", surface, accent, color, color_on, v -> finish()));
         page.addView(bar);
 
@@ -514,11 +516,11 @@ public class ControllerCheckActivity extends Activity {
         content.addView(card);
 
         final TextView steps = text(
-            "1. In Razer Cortex, map the A button of a touch game, start it with Virtual Controller on, and check that A works.\n"
+            "1. In Razer Cortex, map A and both sticks of a touch game. Start it with Virtual Controller on and check that they work.\n"
             + "2. Force stop Cortex. Do not unplug the controller.\n"
-            + "3. Come back here and choose Touch test. Press A a few times. A green dot shows where the controller touches.\n"
-            + "4. Choose Stop with your finger, and wait for the message that the controller is back to normal.\n"
-            + "5. Choose Copy.", 15, color);
+            + "3. Come back here and choose Layout. Wait for the message that it is saved.\n"
+            + "4. Choose Move A, and tap a place with your finger. Then press A on the controller a few times.\n"
+            + "5. Choose Stop with your finger. Wait for the message that A is back in its old place, then choose Copy.", 15, color);
         steps.setLineSpacing(dp(3), 1);
         steps.setPadding(dp(20), dp(16), dp(20), dp(16));
         content.addView(steps);
@@ -961,6 +963,9 @@ public class ControllerCheckActivity extends Activity {
         }
 
         static final String PENDING = "touch_test_pending";
+        // what A was set to before, and what the test set it to
+        static final String OLD_SETTING = "old_setting";
+        static final String NEW_SETTING = "new_setting";
         private static final long LIMIT_S = 30;
         static volatile TouchTest s_running;
 
@@ -968,11 +973,13 @@ public class ControllerCheckActivity extends Activity {
         private final Recorder m_recorder;
         private final Listener m_listener;
         private final boolean m_only_back;
+        private final byte[] m_setting; // null to leave the layout alone
         private final java.util.concurrent.CountDownLatch m_stop = new java.util.concurrent.CountDownLatch(1);
         private final StringBuffer m_log = new StringBuffer("  at " + Recorder.now() + "\n");
         private int m_touches = 0;
 
-        TouchTest(Opener opener, Recorder recorder, Listener listener, boolean only_back) {
+        TouchTest(Opener opener, Recorder recorder, Listener listener, boolean only_back, byte[] setting) {
+            m_setting = setting;
             m_opener = opener;
             m_recorder = recorder;
             m_listener = listener;
@@ -1023,6 +1030,80 @@ public class ControllerCheckActivity extends Activity {
             }
         }
 
+        private static byte[] fromHex(String text) {
+            final byte[] out = new byte[text.length() / 2];
+            for (int i = 0; i < out.length; i++)
+                out[i] = (byte) Integer.parseInt(text.substring(2 * i, 2 * i + 2), 16);
+            return out;
+        }
+
+        private static String show(byte[] setting) {
+            return setting == null ? "no answer" : RazerReply.hex(setting, setting.length);
+        }
+
+        // Moves A, but only if its old setting is known and can be written back
+        private boolean moveButton() throws InterruptedException {
+            RazerTalk.Channel channel = null;
+            try {
+                channel = m_opener.open();
+                final byte[] old = RazerTalk.currentSetting(channel);
+                note("A was set to " + show(old));
+                if (old == null || !RazerTalk.isWritable(old)) {
+                    note("not moved, as the old setting could not be put back");
+                    return false;
+                }
+                if (!m_recorder.m_saved.edit().putString(OLD_SETTING, show(old))
+                        .putString(NEW_SETTING, show(m_setting)).commit()) {
+                    note("not moved, as the old setting could not be saved");
+                    return false;
+                }
+                final boolean ok = RazerTalk.write(channel, m_setting);
+                note("A moved to " + show(m_setting) + ": " + (ok ? "accepted, reads back the same" : "NOT accepted"));
+                return ok;
+            }
+            catch (java.io.IOException | RuntimeException e) {
+                note("moving A: " + e.getMessage());
+                return false;
+            }
+            finally {
+                close(channel);
+            }
+        }
+
+        // True if there is nothing (more) to put back
+        private boolean putBack() throws InterruptedException {
+            final String old = m_recorder.m_saved.getString(OLD_SETTING, "");
+            if (old.isEmpty())
+                return true;
+            RazerTalk.Channel channel = null;
+            boolean done = false;
+            try {
+                channel = m_opener.open();
+                final String now = show(RazerTalk.currentSetting(channel));
+                if (now.equals(old)) {
+                    note("A has its old setting " + old);
+                    done = true;
+                }
+                else if (now.equals(m_recorder.m_saved.getString(NEW_SETTING, ""))) {
+                    done = RazerTalk.write(channel, fromHex(old));
+                    note("A back to " + old + ": " + (done ? "accepted, reads back the same" : "NOT accepted"));
+                }
+                else if (!now.equals(show(null))) {
+                    note("A is set to " + now + " by something else, left alone");
+                    done = true;
+                }
+            }
+            catch (java.io.IOException | RuntimeException e) {
+                note("putting A back: " + e.getMessage());
+            }
+            finally {
+                close(channel);
+            }
+            if (done)
+                m_recorder.m_saved.edit().remove(OLD_SETTING).remove(NEW_SETTING).commit();
+            return done;
+        }
+
         private void pending(boolean on) {
             // written right away, as the app can be closed at any time
             m_recorder.m_saved.edit().putBoolean(PENDING, on).commit();
@@ -1034,7 +1115,8 @@ public class ControllerCheckActivity extends Activity {
             try {
                 if (!m_only_back) {
                     pending(true);
-                    final boolean ok = change(RazerTalk.TOUCH_PROFILE);
+                    // something may be left from an earlier test
+                    final boolean ok = (m_setting == null || putBack() && moveButton()) && change(RazerTalk.TOUCH_PROFILE);
                     m_recorder.m_handler.post(() -> m_listener.started(ok));
                     if (ok && !m_stop.await(LIMIT_S, java.util.concurrent.TimeUnit.SECONDS))
                         note("time is up");
@@ -1057,7 +1139,19 @@ public class ControllerCheckActivity extends Activity {
                 pending(false);
             note(normal ? "back to normal" : "NOT back to normal");
 
-            final boolean result = normal;
+            boolean put_back = false;
+            try {
+                for (int i = 0; i < 5 && !put_back; i++) {
+                    if (i > 0)
+                        sleep(300);
+                    put_back = putBack();
+                }
+            }
+            catch (InterruptedException e) {
+                note("interrupted");
+            }
+
+            final boolean result = normal && put_back;
             m_recorder.m_handler.post(() -> {
                 s_running = null;
                 // the last three
@@ -1080,6 +1174,15 @@ public class ControllerCheckActivity extends Activity {
         private final android.graphics.Paint m_paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         private final List<float[]> m_dots = new ArrayList<>(); // x, y, 1 if from the controller
         private final TextView m_text;
+        private float[] m_target;
+
+        // The finger, where there is no button
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            if (m_choosing != null && event.getActionMasked() == MotionEvent.ACTION_DOWN)
+                spotChosen(event.getRawX(), event.getRawY());
+            return true;
+        }
 
         TouchPad(int background, int surface, int accent, int color, int color_on) {
             super(ControllerCheckActivity.this);
@@ -1108,6 +1211,13 @@ public class ControllerCheckActivity extends Activity {
             super.onDraw(canvas);
             final int[] at = new int[2];
             getLocationOnScreen(at);
+            if (m_target != null) {
+                m_paint.setStyle(android.graphics.Paint.Style.STROKE);
+                m_paint.setStrokeWidth(dp(3));
+                m_paint.setColor(Color.parseColor("#22b5e8"));
+                canvas.drawCircle(m_target[0] - at[0], m_target[1] - at[1], dp(26), m_paint);
+                m_paint.setStyle(android.graphics.Paint.Style.FILL);
+            }
             for (float[] dot : m_dots) {
                 m_paint.setColor(Color.parseColor(dot[2] > 0 ? "#3ba935" : "#8a97a5"));
                 canvas.drawCircle(dot[0] - at[0], dot[1] - at[1], dp(dot[2] > 0 ? 16 : 8), m_paint);
@@ -1116,22 +1226,70 @@ public class ControllerCheckActivity extends Activity {
     }
 
     private void startTouchTest(UsbManager manager, UsbDevice device) {
-        beginTouchTest(() -> new CommandPart(manager, device), false);
+        beginTouchTest(() -> new CommandPart(manager, device), false, null);
     }
 
-    private void beginTouchTest(TouchTest.Opener opener, boolean only_back) {
+    // Picks the new place for A first, by tapping on it
+    private TouchTest.Opener m_choosing;
+
+    private void chooseSpot(UsbManager manager, UsbDevice device) {
+        chooseSpot(() -> new CommandPart(manager, device));
+    }
+
+    private void chooseSpot(TouchTest.Opener opener) {
+        if (m_reading || Watcher.s_running != null || TouchTest.s_running != null || m_pad != null)
+            return;
+        m_pad = m_new_pad.get();
+        m_pad.m_text.setText("Tap the place where A should go.\nThis is only for the test, the old place comes back after it.");
+        m_root.addView(m_pad);
+        m_choosing = opener;
+    }
+
+    private void spotChosen(float x, float y) {
+        final TouchTest.Opener opener = m_choosing;
+        m_choosing = null;
+        final android.graphics.Point size = new android.graphics.Point();
+        getWindowManager().getDefaultDisplay().getRealSize(size);
+        final byte[] setting = settingFor(x / size.x, y / size.y, getWindowManager().getDefaultDisplay().getRotation());
+        m_pad.m_target = new float[] { x, y };
+        m_pad.m_text.setText("Moving A...");
+        m_pad.invalidate();
+        beginTouchTest(opener, false, setting);
+        final TouchTest test = TouchTest.s_running;
+        if (test != null)
+            test.note(String.format(Locale.ROOT, "aimed at %.1f%% from the left, %.1f%% from the top", 100 * x / size.x, 100 * y / size.y));
+    }
+
+    // The controller counts from the top left of the phone held upright
+    private static byte[] settingFor(float x, float y, int rotation) {
+        final float up_x, up_y;
+        switch (rotation) {
+            case android.view.Surface.ROTATION_90: up_x = 1 - y; up_y = x; break;
+            case android.view.Surface.ROTATION_180: up_x = 1 - x; up_y = 1 - y; break;
+            case android.view.Surface.ROTATION_270: up_x = y; up_y = 1 - x; break;
+            default: up_x = x; up_y = y; break;
+        }
+        return RazerTalk.touchSetting(
+            Math.max(0, Math.min(RazerTalk.MAX_X, Math.round(up_x * RazerTalk.MAX_X))),
+            Math.max(0, Math.min(RazerTalk.MAX_Y, Math.round(up_y * RazerTalk.MAX_Y))));
+    }
+
+    private void beginTouchTest(TouchTest.Opener opener, boolean only_back, byte[] setting) {
         if (m_reading || Watcher.s_running != null || TouchTest.s_running != null)
             return;
-        if (!only_back) {
+        if (!only_back && m_pad == null) {
             m_pad = m_new_pad.get();
             m_root.addView(m_pad);
         }
         m_recorder.m_paused = true;
         final TouchTest test = new TouchTest(opener, m_recorder, new TouchTest.Listener() {
+            private boolean m_started = only_back;
+
             @Override
             public void started(boolean ok) {
+                m_started = ok;
                 if (ok && m_pad != null)
-                    m_pad.m_text.setText("Touch mode is on. Press A a few times.\n"
+                    m_pad.m_text.setText((setting != null ? "A moved. Press A a few times.\n" : "Touch mode is on. Press A a few times.\n")
                         + "Green dots are touches from the controller.\nThis stops by itself after 30 seconds.");
             }
 
@@ -1142,16 +1300,21 @@ public class ControllerCheckActivity extends Activity {
                 m_pad = null;
                 m_recorder.m_paused = false;
                 m_recorder.snapshot();
-                Toast.makeText(m_recorder.m_context, normal ? "The controller is back to normal"
+                Toast.makeText(m_recorder.m_context, normal ? (!m_started ? "The test could not start, the report says why" : setting != null ? "Back to normal, and A is back in its old place" : "The controller is back to normal")
                     : "Could not switch back. Unplug the controller, connect it again and open this page",
                     Toast.LENGTH_LONG).show();
             }
-        }, only_back);
+        }, only_back, setting);
         TouchTest.s_running = test;
         test.start();
     }
 
-    private static void stopTouchTest() {
+    private void stopTouchTest() {
+        if (m_choosing != null) {
+            m_choosing = null;
+            m_root.removeView(m_pad);
+            m_pad = null;
+        }
         final TouchTest running = TouchTest.s_running;
         if (running != null)
             running.finish();
@@ -1160,11 +1323,12 @@ public class ControllerCheckActivity extends Activity {
     // If an earlier test could not switch back
     private void backToNormal() {
         final UsbManager manager = (UsbManager) getSystemService(USB_SERVICE);
-        if (manager == null || TouchTest.s_running != null || !m_recorder.m_saved.getBoolean(TouchTest.PENDING, false))
+        if (manager == null || TouchTest.s_running != null 
+            || !m_recorder.m_saved.getBoolean(TouchTest.PENDING, false) && !m_recorder.m_saved.contains(TouchTest.OLD_SETTING))
             return;
         final UsbDevice device = findController(manager);
         if (device != null)
-            withController((usb, found) -> beginTouchTest(() -> new CommandPart(usb, found), true));
+            withController((usb, found) -> beginTouchTest(() -> new CommandPart(usb, found), true, null));
     }
 
     private interface PadMaker {
@@ -1178,8 +1342,8 @@ public class ControllerCheckActivity extends Activity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         final TouchTest test = TouchTest.s_running;
-        if (test != null && m_pad != null && KeyEvent.isGamepadButton(event.getKeyCode())) {
-            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+        if (m_pad != null && KeyEvent.isGamepadButton(event.getKeyCode())) {
+            if (test != null && event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
                 test.touch("normal button " + KeyEvent.keyCodeToString(event.getKeyCode()));
                 m_pad.m_text.setText("That arrived as a normal button, so touch mode is not on. Choose Stop.");
             }

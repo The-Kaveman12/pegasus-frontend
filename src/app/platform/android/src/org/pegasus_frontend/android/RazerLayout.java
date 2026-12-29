@@ -20,10 +20,9 @@ package org.pegasus_frontend.android;
 import java.util.Locale;
 
 
-// Asks the controller what each of its buttons is set to
+// Asks the controller what each of its controls is set to in the touch profile
 final class RazerLayout {
-    private static final int PROFILES = 3;
-    private static final int LAST_BUTTON = 0x40;
+    private static final int LAST_BUTTON = 0xff;
     private static final int MAX_SILENT = 5;
 
     private RazerLayout() {}
@@ -44,7 +43,8 @@ final class RazerLayout {
         final StringBuilder out = new StringBuilder();
         final byte[] data = new byte[RazerReply.SIZE];
         int silent = 0;
-        for (int profile = 1; profile <= PROFILES; profile++) {
+        {
+            final int profile = RazerTalk.TOUCH_PROFILE;
             int found = 0, refused = 0, missing = 0;
             final StringBuilder lines = new StringBuilder();
             for (int button = 0; button <= LAST_BUTTON; button++) {
