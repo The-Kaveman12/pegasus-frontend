@@ -515,8 +515,8 @@ public class ControllerCheckActivity extends Activity {
             "1. In Razer Cortex, map A and both sticks of a touch game. Start it with Virtual Controller on and check that they work.\n"
             + "2. Force stop Cortex. Do not unplug the controller.\n"
             + "3. Come back here and choose Find sticks. Wait for the message that the scan is saved.\n"
-            + "4. Choose Test. Move the left stick once, then the right stick once, then press A. Choose Stop with your finger.\n"
-            + "5. Choose Copy.", 15, color);
+            + "4. In Cortex, drag both sticks to other places. Start the game again, then force stop Cortex.\n"
+            + "5. Choose Find sticks again. When it is saved, choose Copy.", 15, color);
         steps.setLineSpacing(dp(3), 1);
         steps.setPadding(dp(20), dp(16), dp(20), dp(16));
         content.addView(steps);
