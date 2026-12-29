@@ -1132,7 +1132,7 @@ public class ControllerCheckActivity extends Activity {
             public void started(boolean ok) {
                 if (ok && m_pad != null)
                     m_pad.m_text.setText("Touch mode is on. Press A a few times.\n"
-                        + "Green dots are touches from the controller. This stops by itself after 30 seconds.");
+                        + "Green dots are touches from the controller.\nThis stops by itself after 30 seconds.");
             }
 
             @Override
