@@ -17,14 +17,17 @@ SZ=$(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1); H=${SZ%x*}; W=${SZ
 ( cd fake; mkdir -p out; javac -nowarn -source 8 -target 8 -classpath $PL -d out Main.java 2>&1 | grep -v warning | sed 's/^/RES fjavac /'; $BT/d8 --lib $PL --min-api 21 --output . $(find out -name '*.class') 2>&1 | sed 's/^/RES fd8 /'
 $BT/aapt2 link -o u.apk -I $PL --manifest AndroidManifest.xml 2>&1 | sed 's/^/RES faapt /'; zip -q u.apk classes.dex; $BT/zipalign -f 4 u.apk a.apk; $BT/apksigner sign --ks ../k --ks-pass pass:android a.apk; adb install -r -g a.apk | sed 's/^/RES install /' )
 adb logcat -c; open 1; adb unroot; sleep 4; adb wait-for-device; sleep 6; K KEYCODE_HOME
-echo "RES id $(adb shell id | cut -c1-60)"; adb shell getevent -lp | grep -E "add device|name:|MT_POSITION_[XY]|VOLUMEDOWN" | sed 's/^/RES ev /' | head -40
+echo "RES id $(adb shell id | cut -c1-60)"; adb shell getevent -lp | grep -E "add device|name:|MT_POSITION_[XY]|VOLUMEDOWN" | head -3 | sed 's/^/RES ev /'
 adb shell mkdir -p /data/local/tmp/kishi; adb push kishi-catch.bat /data/local/tmp/kishi/ >/dev/null
 adb shell "cd /data/local/tmp/kishi && sed '1,/^:SCRIPT/d' kishi-catch.bat | tr -d '\r' > catch.sh && KISHI='add device' MAX=32 sh /data/local/tmp/kishi/catch.sh" | sed 's/^/RES start /'
 L(){ adb shell cat /data/local/tmp/kishi/log.txt; }
 for w in $(seq 1 60); do L | grep -q "say: Now start" && break; sleep 1; done; sleep 9; shot "record"
-DEV=$(adb shell getevent -lp | grep -B12 "ABS_MT_POSITION_X" | grep -oE "/dev/input/event[0-9]+" | tail -1); echo "RES touch device $DEV"
+DEV=$(adb shell getevent -lp | grep -A12 "multi_touch_1\"" -B1 | grep -oE "/dev/input/event[0-9]+" | head -1); echo "RES touch device $DEV"
 MAXX=$(adb shell getevent -lp $DEV | grep MT_POSITION_X | grep -oE "max [0-9]+" | grep -oE "[0-9]+")
-touch_raw(){ adb shell "su 0 sh -c 'sendevent $DEV 3 47 0; sendevent $DEV 3 57 $3; sendevent $DEV 3 53 $1; sendevent $DEV 3 54 $2; sendevent $DEV 1 330 1; sendevent $DEV 0 0 0; sleep 0.1; sendevent $DEV 3 57 -1; sendevent $DEV 1 330 0; sendevent $DEV 0 0 0'"; }
+cat > t.sh <<'EOT'
+D=$1; sendevent $D 3 47 0; sendevent $D 3 57 $4; sendevent $D 3 53 $2; sendevent $D 3 54 $3; sendevent $D 1 330 1; sendevent $D 0 0 0; sleep 0.1; sendevent $D 3 57 -1; sendevent $D 1 330 0; sendevent $D 0 0 0
+EOT
+adb push t.sh /data/local/tmp/t.sh >/dev/null; touch_raw(){ adb shell su 0 sh /data/local/tmp/t.sh $DEV $1 $2 $3 2>&1 | head -2 | sed 's/^/RES se /'; }
 touch_raw $((MAXX*3/4)) $((MAXX*3/4)) 11; sleep 2; shot "after 1"; touch_raw $((MAXX/4)) $((MAXX/4)) 12; sleep 3; shot "after 2"
 adb logcat -d -s FakeCortex | tail -3 | cut -c1-150 | sed 's/^/RES touch /'
 for w in $(seq 1 70); do sleep 5; L | grep -qE "^[0-9]+ end" && break; done; sleep 2; shot "end"

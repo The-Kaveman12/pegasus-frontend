@@ -75,7 +75,7 @@ until_ms() { now; [ $(( $1 - NOW )) -gt 60 ] && nap $(( $1 - NOW - 40 )); while 
 note() { now; echo "$NOW $*"; }
 say() { note "say: $1"; cmd activity broadcast -n "$R" --es say "$1" >/dev/null 2>&1; }
 last() { cmd activity broadcast -n "$R" ${1:+--es label "$1"} 2>&1 | sed -n 's/.*data="\(.*\)".*/\1/p'; }
-top() { dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | sed 's/.* u[0-9]* //; s/\/.*//'; }
+top() { dumpsys activity activities 2>/dev/null | grep -m1 -E 'topResumedActivity|mResumedActivity' | sed 's/.* u[0-9]* //; s/\/.*//'; }
 attached() { getevent -p 2>/dev/null | grep -q "$KISHI"; }
 finish() { cmd activity force-stop $C; say "$1"; kill $VOL 2>/dev/null; rm -f $D/pid; note "end"; kill -9 -$$; }
 check_stop() { [ -f $D/stop ] && finish "Stopped. Unplug the Kishi and connect it again before you play."; }
@@ -98,7 +98,7 @@ eval $(getevent -lp 2>/dev/null | while read -r a b c d; do case "$a $b" in
     "add device") DEV=$d; N=; X=;;
     "name: "*) N="$b $c $d"; case "$N" in *"$KISHI"*) DEV=;; esac;;
     "ABS_MT_POSITION_X :") X=${d#*max }; X=${X%%,*};;
-    "ABS_MT_POSITION_Y :") Y=${d#*max }; Y=${Y%%,*}; [ -n "$DEV" ] && [ -n "$X" ] && echo "TDEV=$DEV; MX=$X; MY=$Y;";;
+    "ABS_MT_POSITION_Y :") Y=${d#*max }; Y=${Y%%,*}; [ -n "$DEV" ] && [ -n "$X" ] && echo "[ -z \"\$TDEV\" ] && { TDEV=$DEV; MX=$X; MY=$Y; };";;
     esac; case "$a $b $c $d" in *KEY_VOLUMEDOWN*) [ -n "$DEV" ] && echo "VDEV=$DEV;";; esac; done)
 note "touchscreen $TDEV $MX $MY, volume button $VDEV"
 [ -z "$TDEV" ] && finish "The script stopped, it could not find the touchscreen."
@@ -121,7 +121,7 @@ launch; record & REC=$!
 i=0; ROT=1; while :; do
     check_stop; t=$(top)
     case "$t" in
-        $C) ROT=$(dumpsys window displays | grep -m1 -oE 'mCurrentRotation=[A-Z_]*[0-9]+' | grep -oE '[0-9]+$'); case "$ROT" in 90) ROT=1;; 180) ROT=2;; 270) ROT=3;; esac;;
+        $C) ROT=$(dumpsys window displays 2>/dev/null | grep -m1 -oE 'mCurrentRotation=[A-Z_]*[0-9]+' | grep -oE '[0-9]+$'); case "$ROT" in 90) ROT=1;; 180) ROT=2;; 270) ROT=3;; esac;;
         ""|$HOME_APP|$P|android|com.android.systemui|*permissioncontroller*|*packageinstaller*|com.google.android.googlequicksearchbox) ;;
         *) break;;
     esac
