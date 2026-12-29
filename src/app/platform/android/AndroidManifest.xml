@@ -103,13 +103,6 @@
             android:process=":check"
             android:exported="false" />
 
-        <!-- The permission is one that only the system and adb have -->
-        <receiver
-            android:name=".ControllerCheckActivity$LastMessageReceiver"
-            android:process=":check"
-            android:permission="android.permission.DUMP"
-            android:exported="true" />
-
         <!-- Separate process, so that it stays small and does not load the UI -->
         <service
             android:name=".ControllerButtonService"
