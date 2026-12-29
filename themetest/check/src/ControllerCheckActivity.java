@@ -1129,6 +1129,8 @@ public class ControllerCheckActivity extends Activity {
         }
     }
 
+    private android.widget.FrameLayout m_root;
+    private TouchPad m_pad;
     private Guide m_guide;
 
     private void updateGuide() {
@@ -1203,9 +1205,6 @@ public class ControllerCheckActivity extends Activity {
         m_pad.add(x * screenSize().x / 100, y * screenSize().y / 100, true);
         m_guide.follow(event.getEventTime(), x, y, down);
     }
-
-    private android.widget.FrameLayout m_root;
-    private TouchPad m_pad;
 
     // Shows where the touches land
     private class TouchPad extends android.widget.FrameLayout {
