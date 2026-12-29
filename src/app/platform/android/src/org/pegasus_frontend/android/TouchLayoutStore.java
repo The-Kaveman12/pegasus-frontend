@@ -87,7 +87,32 @@ final class TouchLayoutStore implements RazerStore.Memory {
     }
 
     boolean remove(String app) {
-        return isPackage(app) && file(app).delete();
+        if (!isPackage(app) || !file(app).delete())
+            return false;
+        picture(app).delete();
+        return true;
+    }
+
+    // A screenshot of the game, to be shown below its controls. May not exist
+    File picture(String app) {
+        return isPackage(app) ? new File(m_dir, app + ".jpg") : null;
+    }
+
+    // Complete or not at all, as above
+    boolean savePicture(String app, android.graphics.Bitmap picture) {
+        if (!isPackage(app))
+            return false;
+        final File part = new File(m_dir, app + ".jpg.part");
+        m_dir.mkdirs();
+        try (FileOutputStream out = new FileOutputStream(part)) {
+            if (!picture.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, out))
+                return false;
+        }
+        catch (IOException e) {
+            Log.w("TouchLayout", "could not write " + part, e);
+            return false;
+        }
+        return part.renameTo(picture(app));
     }
 
     @Override

@@ -83,6 +83,13 @@ public class TouchLayoutsActivity extends Activity {
     private List<Game> m_games = new ArrayList<>();
     private LinearLayout m_page;
 
+    private static final int PICK_PICTURE = 1;
+    // Only while a layout is changed
+    private TouchEdit m_edit;
+    private TouchEditorView m_editor;
+    private LinearLayout m_tools;
+    private Button m_smaller, m_larger, m_undo;
+
     private int m_color, m_faint, m_surface, m_accent, m_color_on;
 
 
@@ -194,12 +201,9 @@ public class TouchLayoutsActivity extends Activity {
                 m_paint.setColor(TouchLayout.isStick(setting) ? m_color : m_color_on);
                 m_paint.setTextAlign(Paint.Align.CENTER);
                 m_paint.setTextSize(dp(9));
-                String name = TouchLayout.name(TouchLayout.key(setting));
                 if (TouchLayout.isStick(setting) && TouchLayout.isAim(setting))
                     continue; // the button in its middle has the name
-                if (TouchLayout.isStick(setting))
-                    name = (setting[1] == RazerTalk.LEFT_STICK ? "L" : "R") + (camera ? " camera" : " stick");
-                canvas.drawText(name, x, y + dp(3), m_paint);
+                canvas.drawText(TouchEditorView.name(setting), x, y + dp(3), m_paint);
             }
         }
     }
@@ -248,6 +252,7 @@ public class TouchLayoutsActivity extends Activity {
             | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
 
         show();
+        restore(state);
         new Thread(() -> {
             final List<Game> games = findGames();
             runOnUiThread(() -> {
@@ -267,6 +272,10 @@ public class TouchLayoutsActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (m_editor != null) {
+            askLeave();
+            return;
+        }
         if (m_open == null) {
             super.onBackPressed();
             return;
@@ -355,15 +364,20 @@ public class TouchLayoutsActivity extends Activity {
         final TouchLayout layout = m_store.load(game.app);
         final LinearLayout bar = bar(game.label);
         final Button take = button(layout == null ? "Take from controller" : "Take again", () -> askTake(game));
-        take.setTag("focus");
+        final Button edit = button("Edit", () -> edit(game, m_store.load(game.app)));
+        (layout == null ? take : edit).setTag("focus");
+        if (layout != null)
+            bar.addView(edit);
         bar.addView(take);
         if (layout == null) {
+            bar.addView(button("Copy from a game", () -> askCopy(game)));
             bar.addView(button("Back", this::onBackPressed));
             final TextView steps = text(
                 "This game has no touch layout yet.\n\n"
                 + "1. Start the game once with Razer Cortex, so that its layout is in the controller.\n"
                 + "2. Force stop Cortex. Keep the controller connected.\n"
                 + "3. Come back here and choose Take from controller.\n\n"
+                + "Or copy the layout of another game, and move the buttons with Edit.\n\n"
                 + "Some online games do not allow mapped touches and could ban an account.", 15, m_color);
             steps.setLineSpacing(dp(3), 1);
             content.addView(steps);
@@ -410,6 +424,243 @@ public class TouchLayoutsActivity extends Activity {
         params.gravity = Gravity.CENTER_HORIZONTAL;
         content.addView(new Preview(this, layout), params);
         return bar;
+    }
+
+
+    // ---- Editor ----
+
+    private void askCopy(Game game) {
+        final List<Game> from = new ArrayList<>();
+        for (Game other : m_games) {
+            if (m_store.load(other.app) != null)
+                from.add(other);
+        }
+        if (from.isEmpty()) {
+            say("No other game has a layout yet");
+            return;
+        }
+        final String[] names = new String[from.size()];
+        for (int i = 0; i < names.length; i++)
+            names[i] = from.get(i).label;
+        new AlertDialog.Builder(this)
+            .setTitle("Copy the layout of")
+            .setItems(names, (dialog, which) -> {
+                final TouchLayout layout = m_store.load(from.get(which).app);
+                say(layout != null && m_store.save(game.app, layout) ? "Layout copied" : "The layout could not be copied");
+                show();
+            })
+            .setNegativeButton("Cancel", null)
+            .show();
+    }
+
+    private void edit(Game game, TouchLayout layout) {
+        if (layout == null)
+            return;
+        m_edit = new TouchEdit(layout);
+        m_editor = new TouchEditorView(this, m_edit, m_accent, m_color_on, Color.parseColor("#0b1420"), new TouchEditorView.Listener() {
+            @Override
+            public void changed() {
+                updateTools();
+            }
+
+            @Override
+            public void dragging(boolean on) {
+                // the place below the buttons can be used too
+                m_tools.setVisibility(on ? View.INVISIBLE : View.VISIBLE);
+            }
+        });
+        m_tools = new LinearLayout(this);
+        m_tools.setGravity(Gravity.CENTER_VERTICAL);
+        m_tools.setBackground(box(0xb0000000, 32));
+        m_tools.setPadding(0, dp(8), dp(8), dp(8));
+        m_smaller = button("Smaller", () -> resize(1 / 1.1f));
+        m_larger = button("Larger", () -> resize(1.1f));
+        m_undo = button("Undo", () -> {
+            m_edit.undo();
+            m_editor.invalidate();
+            updateTools();
+        });
+        m_tools.addView(button("Save", this::saveEdit));
+        m_tools.addView(m_undo);
+        m_tools.addView(m_smaller);
+        m_tools.addView(m_larger);
+        m_tools.addView(button("Picture", this::pickPicture));
+        // for a control that is below this bar
+        m_tools.addView(button("\u2195", () -> placeTools(((android.widget.FrameLayout.LayoutParams) m_tools.getLayoutParams()).gravity
+            == (Gravity.TOP | Gravity.CENTER_HORIZONTAL))));
+        m_tools.addView(button("Cancel", this::askLeave));
+
+        final android.widget.FrameLayout frame = new android.widget.FrameLayout(this);
+        frame.addView(m_editor, new android.widget.FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        frame.addView(m_tools);
+        placeTools(false);
+        setContentView(frame);
+        updateTools();
+        m_editor.requestFocus();
+        loadPicture(game.app);
+        say("Drag to move. Or L1 and R1 to choose, D-pad to move, X for the menu");
+    }
+
+    private void placeTools(boolean below) {
+        final android.widget.FrameLayout.LayoutParams params = new android.widget.FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            (below ? Gravity.BOTTOM : Gravity.TOP) | Gravity.CENTER_HORIZONTAL);
+        params.topMargin = params.bottomMargin = dp(12);
+        m_tools.setLayoutParams(params);
+    }
+
+    private void updateTools() {
+        final int size = m_edit.hasSize(m_edit.selected) ? View.VISIBLE : View.GONE;
+        // a hidden or disabled button can not keep the focus
+        if (size == View.GONE && (m_smaller.isFocused() || m_larger.isFocused()) || !m_edit.canUndo() && m_undo.isFocused())
+            m_editor.requestFocus();
+        m_smaller.setVisibility(size);
+        m_larger.setVisibility(size);
+        m_undo.setEnabled(m_edit.canUndo());
+        m_undo.setAlpha(m_edit.canUndo() ? 1 : 0.4f);
+    }
+
+    private void resize(float factor) {
+        m_edit.remember();
+        m_edit.resize(m_edit.selected, factor);
+        m_editor.invalidate();
+        updateTools();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        // between the controls and the buttons
+        if (m_editor != null && event.getKeyCode() == android.view.KeyEvent.KEYCODE_BUTTON_X) {
+            if (event.getAction() == android.view.KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0)
+                (m_editor.isFocused() ? m_tools.getChildAt(0) : m_editor).requestFocus();
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    private void saveEdit() {
+        // read again, so that nothing is saved that could not be used later
+        if (TouchLayout.parse(m_edit.layout.toText()) == null || !m_store.save(m_open.app, m_edit.layout)) {
+            say("The layout could not be saved");
+            return;
+        }
+        say("Saved. It is used the next time you start the game from Pegasus");
+        leaveEditor();
+    }
+
+    private void askLeave() {
+        if (!m_edit.isChanged()) {
+            leaveEditor();
+            return;
+        }
+        new AlertDialog.Builder(this)
+            .setMessage("Leave without saving your changes?")
+            .setPositiveButton("Leave", (dialog, which) -> leaveEditor())
+            .setNegativeButton("Stay", null)
+            .show();
+    }
+
+    private void leaveEditor() {
+        m_edit = null;
+        m_editor = null;
+        m_tools = null;
+        setContentView(m_page);
+        show();
+    }
+
+    private void pickPicture() {
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), PICK_PICTURE);
+            say("Choose a screenshot of the game");
+        }
+        catch (android.content.ActivityNotFoundException e) {
+            say("There is no app to choose a picture");
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PICK_PICTURE || result != RESULT_OK || data == null || data.getData() == null || m_open == null)
+            return;
+        final Uri from = data.getData();
+        final String app = m_open.app;
+        new Thread(() -> {
+            String problem = null;
+            try {
+                final android.graphics.Bitmap picture = readPicture(from);
+                if (picture == null)
+                    problem = "This picture could not be read";
+                else if (picture.getWidth() <= picture.getHeight())
+                    problem = "This picture is upright. Choose a screenshot taken while the game was open";
+                else if (!m_store.savePicture(app, picture))
+                    problem = "The picture could not be saved";
+            }
+            catch (IOException | RuntimeException e) {
+                problem = "This picture could not be read";
+            }
+            final String text = problem;
+            runOnUiThread(() -> {
+                if (text != null)
+                    say(text);
+                else
+                    loadPicture(app);
+            });
+        }).start();
+    }
+
+    // Not larger than needed for the screen
+    private android.graphics.Bitmap readPicture(Uri from) throws IOException {
+        final android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
+        options.inJustDecodeBounds = true;
+        try (java.io.InputStream in = getContentResolver().openInputStream(from)) {
+            android.graphics.BitmapFactory.decodeStream(in, null, options);
+        }
+        options.inJustDecodeBounds = false;
+        options.inSampleSize = 1;
+        while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > 3200)
+            options.inSampleSize *= 2;
+        try (java.io.InputStream in = getContentResolver().openInputStream(from)) {
+            return android.graphics.BitmapFactory.decodeStream(in, null, options);
+        }
+    }
+
+    private void loadPicture(String app) {
+        new Thread(() -> {
+            final java.io.File file = m_store.picture(app);
+            final android.graphics.Bitmap picture = file != null && file.isFile()
+                ? android.graphics.BitmapFactory.decodeFile(file.getPath()) : null;
+            runOnUiThread(() -> {
+                if (picture != null && m_editor != null && m_open != null && m_open.app.equals(app))
+                    m_editor.setPicture(picture);
+            });
+        }).start();
+    }
+
+    // Android can close this page while a picture is chosen
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        if (m_editor == null)
+            return;
+        state.putString("app", m_open.app);
+        state.putString("label", m_open.label);
+        state.putString("layout", m_edit.layout.toText());
+    }
+
+    private void restore(Bundle state) {
+        final String text = state != null ? state.getString("layout") : null;
+        final TouchLayout layout = text != null ? TouchLayout.parse(text) : null;
+        if (layout == null)
+            return;
+        m_open = new Game();
+        m_open.app = state.getString("app");
+        m_open.label = state.getString("label");
+        m_focus = m_open.app;
+        edit(m_open, layout);
+        m_edit.setSaved(m_store.load(m_open.app));
     }
 
 

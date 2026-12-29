@@ -102,6 +102,35 @@ final class TouchLayout {
         return 1 - number(setting, 5) / (float) RazerTalk.MAX_X;
     }
 
+    // The same setting in another place, never outside of the screen
+    static byte[] moved(byte[] setting, float left, float top) {
+        final byte[] out = setting.clone();
+        final int x = Math.round((1 - Math.max(0, Math.min(1, top))) * RazerTalk.MAX_X);
+        final int y = Math.round(Math.max(0, Math.min(1, left)) * RazerTalk.MAX_Y);
+        out[5] = (byte) (x >> 8);
+        out[6] = (byte) x;
+        out[7] = (byte) (y >> 8);
+        out[8] = (byte) y;
+        return out;
+    }
+
+    // The same stick with another reach, as wide compared to its height as before
+    static byte[] resized(byte[] setting, float factor, int min, int max) {
+        if (!isStick(setting))
+            return setting;
+        final int x = number(setting, 10), y = number(setting, 12);
+        final float low = min / (float) Math.min(x, y), high = max / (float) Math.max(x, y);
+        // one that is already outside of the limits is only changed towards them
+        final float use = factor < 1 ? Math.min(1, Math.max(low, factor)) : Math.max(1, Math.min(high, factor));
+        final int new_x = Math.round(x * use), new_y = Math.round(y * use);
+        final byte[] out = setting.clone();
+        out[10] = (byte) (new_x >> 8);
+        out[11] = (byte) new_x;
+        out[12] = (byte) (new_y >> 8);
+        out[13] = (byte) new_y;
+        return out;
+    }
+
     static boolean isCamera(byte[] setting) {
         return isStick(setting) && setting[14] == 2;
     }
