@@ -487,6 +487,7 @@ public class ControllerCheckActivity extends Activity {
         bar.addView(copy);
         bar.addView(button("Full test", surface, accent, color, color_on, v -> withController(this::startFullTest)));
         bar.addView(button("Layout", surface, accent, color, color_on, v -> withController(this::readLayout)));
+        bar.addView(button("Camera", surface, accent, color, color_on, v -> withController(this::changeCamera)));
         bar.addView(button("Test", surface, accent, color, color_on, v -> withController(this::startTouchTest)));
         bar.addView(button("Clear", surface, accent, color, color_on, v -> m_recorder.clear()));
         bar.addView(button("Close", surface, accent, color, color_on, v -> finish()));
@@ -666,6 +667,33 @@ public class ControllerCheckActivity extends Activity {
                 // stays until it is closed, a short message is easy to miss
                 if (!isFinishing() && !isDestroyed())
                     new android.app.AlertDialog.Builder(this).setMessage("Layout " + m_recorder.m_layouts.size() + " is saved.").setPositiveButton("OK", null).show();
+            });
+            m_handler.postDelayed(() -> {
+                m_reading = false;
+                m_recorder.m_paused = false;
+                m_recorder.snapshot();
+            }, 1500);
+        }).start();
+    }
+
+    // Between the old and a faster camera, to feel the difference in a game
+    private void changeCamera(UsbManager manager, UsbDevice device) {
+        if (m_reading || TouchTest.s_running != null)
+            return;
+        m_reading = true;
+        m_recorder.m_paused = true;
+        new Thread(() -> {
+            String result;
+            try (RazerUsb part = new RazerUsb(manager, device)) {
+                result = RazerCamera.toggle(part, new TouchTest.Saved(m_recorder));
+            }
+            catch (java.io.IOException | InterruptedException | RuntimeException e) {
+                result = "Could not talk to the controller: " + e.getMessage();
+            }
+            final String text = result;
+            m_handler.post(() -> {
+                if (!isFinishing() && !isDestroyed())
+                    new android.app.AlertDialog.Builder(this).setMessage(text).setPositiveButton("OK", null).show();
             });
             m_handler.postDelayed(() -> {
                 m_reading = false;

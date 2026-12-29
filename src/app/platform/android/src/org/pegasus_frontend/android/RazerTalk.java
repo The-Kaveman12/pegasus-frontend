@@ -105,9 +105,17 @@ final class RazerTalk {
         return message(0x0c00 | id, 4, TOUCH_PROFILE, stick);
     }
 
-    // Razer's app was seen to write 4 here with 0c/02, while its slider for the
-    // camera was at about 4 %. Only read, to see if it is the sensitivity
+    // How fast the camera turns to the side, in percent: this followed the slider
+    // of Razer's app from 4 to 50 and back. The app writes it with 0c/02
     static final int CAMERA_VALUE = 0x15;
+    private static final int WRITE_CAMERA = 0x0c02;
+    // The only two that may be written until it is known how the controller takes it
+    static final int CAMERA_SLOW = 4;
+    static final int CAMERA_FAST = 20;
+
+    static byte[] writeCameraValue(int value) {
+        return message(WRITE_CAMERA, 3, TOUCH_PROFILE, CAMERA_VALUE, value);
+    }
 
     static byte[] readCameraValue() {
         return message(0x0c82, 4, TOUCH_PROFILE, CAMERA_VALUE);
@@ -207,6 +215,11 @@ final class RazerTalk {
                 size = 4;
                 used = 2;
                 break;
+            case WRITE_CAMERA:
+                if (m[8] != TOUCH_PROFILE || m[9] != CAMERA_VALUE || m[10] != CAMERA_SLOW && m[10] != CAMERA_FAST)
+                    return false;
+                size = used = 3;
+                break;
             case READ_PAGE:
                 if (m[8] != TOUCH_PROFILE || m[9] < 0 || m[9] > 19)
                     return false;
@@ -304,6 +317,18 @@ final class RazerTalk {
     static boolean write(Channel channel, byte[] setting) throws InterruptedException {
         return send(channel, setting) == 2
             && java.util.Arrays.equals(setting, currentSetting(channel, setting));
+    }
+
+    // The sensitivity of the camera in the touch profile, or -1
+    static int cameraValue(Channel channel) throws InterruptedException {
+        final byte[] data = new byte[RazerReply.SIZE];
+        return ask(channel, readCameraValue(), 2, data) && data[0] == 2 ? data[10] & 0xff : -1;
+    }
+
+    // Writes the sensitivity and reads it again
+    static boolean writeCamera(Channel channel, int value) throws InterruptedException {
+        final byte[] data = new byte[RazerReply.SIZE];
+        return ask(channel, writeCameraValue(value), 3, data) && data[0] == 2 && cameraValue(channel) == value;
     }
 
     // The number of the profile in use, or -1
