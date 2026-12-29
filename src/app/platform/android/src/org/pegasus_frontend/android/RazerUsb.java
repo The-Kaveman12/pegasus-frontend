@@ -85,24 +85,6 @@ final class RazerUsb implements RazerTalk.Channel, java.io.Closeable {
             message, message.length, 1000);
     }
 
-    // Lets another app use the command part. After this, only peek() works
-    void release() {
-        m_link.releaseInterface(m_part);
-    }
-
-    // Reads the last answer again, which may be one to another app, and lets go
-    // right away. Negative if that app is using the command part just now
-    int peek(byte[] message) {
-        if (!m_link.claimInterface(m_part, true))
-            return -2;
-        try {
-            return receive(message);
-        }
-        finally {
-            release();
-        }
-    }
-
     // Waits for something that the controller sends by itself. This asks for
     // nothing, and returns the number of bytes, or a negative number
     int listen(byte[] report, int ms) {

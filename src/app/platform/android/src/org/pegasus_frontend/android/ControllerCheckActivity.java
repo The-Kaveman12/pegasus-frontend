@@ -488,7 +488,6 @@ public class ControllerCheckActivity extends Activity {
         bar.addView(button("Full test", surface, accent, color, color_on, v -> withController(this::startFullTest)));
         bar.addView(button("Layout", surface, accent, color, color_on, v -> withController(this::readLayout)));
         bar.addView(button("Test", surface, accent, color, color_on, v -> withController(this::startTouchTest)));
-        bar.addView(button("Catch", surface, accent, color, color_on, v -> withController(this::startCatch)));
         bar.addView(button("Clear", surface, accent, color, color_on, v -> m_recorder.clear()));
         bar.addView(button("Close", surface, accent, color, color_on, v -> finish()));
         page.addView(bar);
@@ -673,56 +672,6 @@ public class ControllerCheckActivity extends Activity {
                 m_recorder.m_paused = false;
                 m_recorder.snapshot();
             }, 1500);
-        }).start();
-    }
-
-    // Notes the answers that the controller gives to another app for a while. It
-    // sends no command, and the page can be left meanwhile
-    private void startCatch(UsbManager manager, UsbDevice device) {
-        final int CATCH_MS = 120000;
-        if (m_reading || TouchTest.s_running != null)
-            return;
-        m_reading = true;
-        say("Watching for two minutes, start the other app now");
-        final Recorder recorder = m_recorder;
-        final Handler handler = m_handler;
-        new Thread(() -> {
-            final StringBuilder out = new StringBuilder("  caught at " + Recorder.now() + "\n");
-            int polls = 0, in_use = 0, found = 0;
-            try (RazerUsb part = new RazerUsb(manager, device)) {
-                part.release();
-                final long start = android.os.SystemClock.uptimeMillis();
-                final byte[] data = new byte[RazerReply.SIZE];
-                String last = "";
-                while (android.os.SystemClock.uptimeMillis() - start < CATCH_MS) {
-                    Thread.sleep(3);
-                    polls++;
-                    final int size = part.peek(data);
-                    if (size == -2)
-                        in_use++;
-                    if (size != RazerReply.SIZE || data[0] < 2)
-                        continue;
-                    final String text = RazerReply.describeShort(data, size);
-                    if (text.equals(last))
-                        continue;
-                    last = text;
-                    final String line = (android.os.SystemClock.uptimeMillis() - start) + " " + text;
-                    android.util.Log.i("ControllerCatch", line);
-                    if (++found <= 400)
-                        out.append("    ").append(line).append('\n');
-                }
-            }
-            catch (java.io.IOException | RuntimeException | InterruptedException e) {
-                out.append("    stopped: ").append(e.getMessage()).append('\n');
-            }
-            final String end = found + " messages, looked " + polls + " times, in use " + in_use + " times";
-            android.util.Log.i("ControllerCatch", "end: " + end);
-            out.append("    ").append(end).append('\n');
-            handler.post(() -> {
-                m_reading = false;
-                recorder.m_test = out.toString();
-                recorder.save();
-            });
         }).start();
     }
 

@@ -103,6 +103,13 @@
             android:process=":check"
             android:exported="false" />
 
+        <!-- The permission is one that only the system and adb have -->
+        <receiver
+            android:name=".LastMessageReceiver"
+            android:process=":check"
+            android:permission="android.permission.DUMP"
+            android:exported="true" />
+
         <!-- Touch layouts for the controller. Not in the process of the UI, as that is large and can be closed during a game -->
         <activity
             android:name=".TouchLayoutsActivity"
