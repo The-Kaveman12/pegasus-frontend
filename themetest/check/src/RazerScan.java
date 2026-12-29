@@ -41,6 +41,9 @@ final class RazerScan {
     // Why it ended early, or null
     String problem = null;
 
+    // From 0 to 100, read by the page while this runs
+    volatile int percent = 0;
+
     private final RazerTalk.Channel m_channel;
     private int m_silent = 0;
 
@@ -110,6 +113,8 @@ final class RazerScan {
                 final int command = group | id;
                 if (command == 0x0284 || command == PAGE || command == 0x028c || command == OTHER_PAGE)
                     continue;
+                final int done = group == 0x0200 ? id - 0x80 : 0x20 + id - 0x80;
+                percent = done * 100 / 0x30;
                 int accepted = 0;
                 for (int size = 1; size <= 20; size++) {
                     for (int[] v : values) {
@@ -140,6 +145,7 @@ final class RazerScan {
         catch (Stopped e) {
             problem = e.getMessage();
         }
+        percent = 99;
         final String after = normalButtons();
         notes.add(after.equals(before) ? "normal buttons unchanged"
             : after.isEmpty() ? "normal buttons could not be checked again"
