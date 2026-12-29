@@ -269,6 +269,7 @@ public class ControllerCheckActivity extends Activity {
             m_test = "";
             m_scan = "";
             m_layouts.clear();
+            m_saved.edit().remove("stick_answers").apply();
             m_touch_device = false;
             m_touch_event = false;
             snapshot();
@@ -512,11 +513,11 @@ public class ControllerCheckActivity extends Activity {
         content.addView(card);
 
         final TextView steps = text(
-            "1. In Razer Cortex, map A and both sticks of a touch game. Start it with Virtual Controller on and check that they work.\n"
-            + "2. Force stop Cortex. Do not unplug the controller.\n"
-            + "3. Come back here and choose Find sticks. Wait for the message that the scan is saved.\n"
+            "1. Choose Clear. Unplug the controller and connect it again. In Razer Cortex, map A and both sticks of a touch game.\n"
+            + "2. Start it with Virtual Controller on, check that A and both sticks work, then force stop Cortex.\n"
+            + "3. Come back here and choose Find sticks. A message tells you when it is done, close it with OK.\n"
             + "4. In Cortex, drag both sticks to other places. Start the game again, then force stop Cortex.\n"
-            + "5. Choose Find sticks again. When it is saved, choose Copy.", 15, color);
+            + "5. Choose Find sticks again. After the message, choose Copy.", 15, color);
         steps.setLineSpacing(dp(3), 1);
         steps.setPadding(dp(20), dp(16), dp(20), dp(16));
         content.addView(steps);
@@ -762,22 +763,27 @@ public class ControllerCheckActivity extends Activity {
         say("Looking, this can take a minute. Do not unplug the controller");
         new Thread(() -> {
             String result;
-            boolean ok = false;
+            String told = null;
             try {
                 final RazerTalk.Channel channel = opener.open();
                 try {
                     final Map<String, String> last = new LinkedHashMap<>();
-                    final org.json.JSONObject saved = new org.json.JSONObject(m_recorder.m_saved.getString("scan_answers", "{}"));
+                    final org.json.JSONObject saved = new org.json.JSONObject(m_recorder.m_saved.getString("stick_answers", "{}"));
                     for (java.util.Iterator<String> i = saved.keys(); i.hasNext();) {
                         final String key = i.next();
                         last.put(key, saved.getString(key));
                     }
                     final RazerScan scan = new RazerScan(channel);
                     scan.run();
-                    ok = scan.complete;
                     result = scan.report(last);
-                    if (ok)
-                        m_recorder.m_saved.edit().putString("scan_answers", new org.json.JSONObject(scan.found).toString()).apply();
+                    if (scan.problem != null)
+                        told = "The scan stopped early: " + scan.problem + ".\n\nChoose Copy and send the report. Then unplug the controller and connect it again.";
+                    else if (last.isEmpty())
+                        told = "The first scan is saved.\n\nNow drag both sticks to other places in Cortex, start the game again, force stop Cortex, and choose Find sticks again.";
+                    else
+                        told = "The second scan is saved, with " + scan.changes(last).size() + " differences.\n\nNow choose Copy.";
+                    if (scan.problem == null)
+                        m_recorder.m_saved.edit().putString("stick_answers", new org.json.JSONObject(scan.found).toString()).apply();
                 }
                 finally {
                     TouchTest.close(channel);
@@ -785,17 +791,22 @@ public class ControllerCheckActivity extends Activity {
             }
             catch (InterruptedException | java.io.IOException | org.json.JSONException | RuntimeException e) {
                 result = "    could not scan: " + e.getMessage() + "\n";
+                told = "Could not scan: " + e.getMessage();
             }
             final String text = "  at " + Recorder.now() + "\n" + result;
-            final boolean complete = ok;
+            final String message = told;
             m_handler.post(() -> {
                 m_reading = false;
                 m_recorder.m_paused = false;
-                m_recorder.m_scan = text;
+                // the scan before stays in the report
+                final String before = m_recorder.m_scan == null ? "" : m_recorder.m_scan;
+                final int second = before.indexOf("\n  at ") + 1;
+                m_recorder.m_scan = text + (second > 0 ? before.substring(0, second) : before);
                 m_recorder.save();
                 m_recorder.snapshot();
-                Toast.makeText(m_recorder.m_context, complete ? "Scan saved" : "The scan stopped early, the report says why",
-                    Toast.LENGTH_LONG).show();
+                // stays until it is closed, a short message is easy to miss
+                if (!isFinishing() && !isDestroyed())
+                    new android.app.AlertDialog.Builder(this).setMessage(message).setPositiveButton("OK", null).show();
             });
         }).start();
     }

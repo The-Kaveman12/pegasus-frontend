@@ -25,20 +25,20 @@ import java.util.Locale;
 import java.util.Map;
 
 
-// Looks for settings that are stored in the controller, by asking the questions
-// that Razer's format allows: commands from 80 up only read. Only the groups 02
-// and 0c are asked, and the normal buttons are compared before and after
+// Looks for the settings of the sticks. The command 02/8a gives a page of nine
+// records, and the left stick was seen right after the record of the last button.
+// This only reads, and the normal buttons are compared before and after
 final class RazerScan {
-    private static final int[] GROUPS = { 0x02, 0x0c };
-    private static final int MAX_SILENT = 8;
-    private static final int[] SIZES = { 10, 80, 2 };
-    private static final int CONTROLS = 12;
+    private static final int MAX_SILENT = 3;
+    private static final int PAGE = 0x028a;
+    private static final int OTHER_PAGE = 0x028e;
 
     // The question as text, and the values of the answer
     final Map<String, String> found = new LinkedHashMap<>();
     // What was noticed on the way
     final List<String> notes = new ArrayList<>();
-    boolean complete = false;
+    // Why it ended early, or null
+    String problem = null;
 
     private final RazerTalk.Channel m_channel;
     private int m_silent = 0;
@@ -62,18 +62,21 @@ final class RazerScan {
     }
 
     // The status of the answer, 0 if there was none
-    private int ask(int group, int id, int size, int control, byte[] data) throws InterruptedException, Stopped {
-        if (!RazerTalk.askLoosely(m_channel, RazerTalk.scanQuestion(group, id, size, RazerTalk.TOUCH_PROFILE, control), data)) {
+    private int ask(int command, int size, int profile, int second, int third) throws InterruptedException, Stopped {
+        final byte[] data = new byte[RazerReply.SIZE];
+        final byte[] question = RazerTalk.scanQuestion(command, size, profile, second, third);
+        final String name = String.format(Locale.ROOT, "%02x/%02x %02x %02x %02x", command >> 8, command & 0xff, profile, second, third);
+        if (!RazerTalk.askLoosely(m_channel, question, data)) {
             if (++m_silent >= MAX_SILENT)
-                throw new Stopped(String.format(Locale.ROOT, "stopped at %02x/%02x, the controller does not answer", group, id));
+                throw new Stopped("the controller stopped answering at " + name);
             return 0;
         }
         m_silent = 0;
         final int status = data[0] & 0xff;
-        if (status == 2) {
-            found.put(String.format(Locale.ROOT, "%02x/%02x size %d, 03 %02x", group, id, size, control),
-                (data[5] & 0xff) + ": " + trimmed(data));
-        }
+        final String answer = trimmed(data);
+        // Not useful if it only repeats the question
+        if (status == 2 && !answer.equals(trimmed(question)))
+            found.put(name, answer);
         return status;
     }
 
@@ -87,80 +90,95 @@ final class RazerScan {
         return out.toString();
     }
 
+    private void questions() throws InterruptedException, Stopped {
+        final int touch = RazerTalk.TOUCH_PROFILE;
+        // The list of controls, then all their records
+        ask(0x0284, 80, touch, 0, 0);
+        for (int first : new int[] { 0, 9, 18, 19 })
+            ask(PAGE, 80, touch, first, 0);
+        ask(PAGE, 80, RazerTalk.NORMAL_PROFILE, 19, 0);
+        for (int first : new int[] { 0, 8, 9, 16, 18, 19 })
+            ask(OTHER_PAGE, 80, touch, 0, first);
+        ask(0x0c8b, 1, 0, 0, 0);
+
+        // Commands that exist, but want something else
+        final StringBuilder good = new StringBuilder(), refused = new StringBuilder();
+        for (int id = 0x80; id <= 0x9f; id++) {
+            if (id == 0x84 || id == 0x8a || id == 0x8c || id == 0x8e)
+                continue;
+            final int status = ask(0x0200 | id, 10, touch, 0, 0);
+            if (status == 0 || status == 5)
+                continue;
+            (status == 2 ? good : refused).append(String.format(Locale.ROOT, " %02x", id));
+            for (int control = 1; control <= 0x3f; control++)
+                ask(0x0200 | id, 10, touch, control, 0);
+        }
+        notes.add("other commands in 02: accepted" + (good.length() > 0 ? good : " none") + ", refused" + (refused.length() > 0 ? refused : " none"));
+    }
+
     void run() throws InterruptedException {
-        final byte[] data = new byte[RazerReply.SIZE];
         final String before = normalButtons();
         if (before.isEmpty()) {
-            notes.add("not started, the normal buttons could not be read");
+            problem = "the controller does not answer";
             return;
         }
         try {
-            for (int group : GROUPS) {
-                final StringBuilder known = new StringBuilder();
-                for (int id = 0x80; id <= 0xff; id++) {
-                    boolean any = false;
-                    for (int size : SIZES) {
-                        final int status = ask(group, id, size, 0, data);
-                        if (status == 5 || status == 0)
-                            break; // not known to the controller
-                        any = true;
-                    }
-                    if (!any)
-                        continue;
-                    int good = 0;
-                    for (int size : SIZES) {
-                        for (int control = 0; control < CONTROLS; control++)
-                            good += control > 0 && ask(group, id, size, control, data) == 2 ? 1 : 0;
-                    }
-                    // Controls can have any number. Not needed for 02/8c, which has
-                    // been read, and if the number makes no difference
-                    final java.util.Set<String> different = new java.util.HashSet<>();
-                    for (int control = 0; control < CONTROLS; control++)
-                        different.add(String.valueOf(found.get(String.format(Locale.ROOT, "%02x/%02x size 10, 03 %02x", group, id, control))));
-                    if ((group != 0x02 || id != 0x8c) && (different.size() > 1 || different.contains("null"))) {
-                        for (int control = CONTROLS; control <= 0xff; control++)
-                            good += ask(group, id, 10, control, data) == 2 ? 1 : 0;
-                    }
-                    known.append(String.format(Locale.ROOT, " %02x (%d)", id, good));
-                }
-                notes.add(String.format(Locale.ROOT, "group %02x knows:%s", group, known.length() > 0 ? known : " nothing"));
-            }
-            complete = true;
+            questions();
         }
         catch (Stopped e) {
-            notes.add(e.getMessage());
+            problem = e.getMessage();
         }
         final String after = normalButtons();
         notes.add(after.equals(before) ? "normal buttons unchanged"
-            : after.isEmpty() ? "normal buttons could not be checked again" : "NORMAL BUTTONS CHANGED\n    before " + before + "\n    after " + after);
+            : after.isEmpty() ? "normal buttons could not be checked again"
+            : "NORMAL BUTTONS CHANGED\n    before " + before + "\n    after " + after);
         notes.add("profile in use " + RazerTalk.currentProfile(m_channel));
     }
 
-    // `last` is the result of the scan before, or empty
+    // Lines for the questions that have another answer than before
+    List<String> changes(Map<String, String> last) {
+        final List<String> out = new ArrayList<>();
+        for (Map.Entry<String, String> entry : found.entrySet()) {
+            final String old = last.get(entry.getKey());
+            if (old != null && !old.equals(entry.getValue()))
+                out.add(entry.getKey() + "\n      was " + old + "\n      now " + entry.getValue());
+        }
+        return out;
+    }
+
+    // The records with a touch, for example "01 at 11.9% 74.7%"
+    private static String touches(String page) {
+        final StringBuilder out = new StringBuilder();
+        for (int i = 4; i + 16 <= page.length(); i += 16) {
+            if (!page.startsWith("1305", i + 2))
+                continue;
+            final int x = Integer.parseInt(page.substring(i + 6, i + 10), 16);
+            final int y = Integer.parseInt(page.substring(i + 10, i + 14), 16);
+            out.append(String.format(Locale.ROOT, "%s%s at %.1f%% from the left, %.1f%% from the top", out.length() > 0 ? "; " : "",
+                page.substring(i, i + 2), y * 100.0 / RazerTalk.MAX_Y, 100 - x * 100.0 / RazerTalk.MAX_X));
+        }
+        return out.toString();
+    }
+
     String report(Map<String, String> last) {
         final StringBuilder out = new StringBuilder();
+        if (problem != null)
+            out.append("    stopped early: ").append(problem).append('\n');
         for (String note : notes)
             out.append("    ").append(note).append('\n');
         if (!last.isEmpty()) {
-            out.append("    changed since the scan before:\n");
-            for (Map.Entry<String, String> entry : found.entrySet()) {
-                final String old = last.get(entry.getKey());
-                if (!entry.getValue().equals(old))
-                    out.append("    ").append(entry.getKey()).append(" = ").append(old).append(" -> ").append(entry.getValue()).append('\n');
-            }
+            final List<String> changes = changes(last);
+            out.append("    changed since the scan before: ").append(changes.isEmpty() ? "nothing" : "").append('\n');
+            for (String line : changes)
+                out.append("    ").append(line).append('\n');
         }
-        // The same answer to several questions is listed once
-        final Map<String, StringBuilder> answers = new LinkedHashMap<>();
+        out.append("    answers:\n");
         for (Map.Entry<String, String> entry : found.entrySet()) {
-            final String key = entry.getKey().substring(0, 5) + " " + entry.getValue();
-            if (!answers.containsKey(key))
-                answers.put(key, new StringBuilder(entry.getKey()));
-            else
-                answers.get(key).append(" +").append(entry.getKey().substring(entry.getKey().indexOf("size ") + 5).replace(", 03 ", "/"));
+            out.append("    ").append(entry.getKey()).append(" = ").append(entry.getValue()).append('\n');
+            final String touches = entry.getKey().startsWith("02/8a") ? touches(entry.getValue()) : "";
+            if (!touches.isEmpty())
+                out.append("      touch ").append(touches).append('\n');
         }
-        out.append("    all answers:\n");
-        for (Map.Entry<String, StringBuilder> entry : answers.entrySet())
-            out.append("    ").append(entry.getValue()).append(" = ").append(entry.getKey().substring(6)).append('\n');
         return out.toString();
     }
 }

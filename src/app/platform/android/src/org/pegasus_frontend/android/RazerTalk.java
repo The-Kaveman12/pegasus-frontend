@@ -93,16 +93,19 @@ final class RazerTalk {
             && (s[9] & 0xff) == 0xfa;
     }
 
-    // A question in one of the groups that the scan may use
-    static byte[] scanQuestion(int group, int id, int size, int profile, int control) {
-        return message(group << 8 | id, size, profile, control);
+    static byte[] scanQuestion(int command, int size, int profile, int second, int third) {
+        return message(command, size, profile, second, third);
     }
 
-    // Commands from 80 up only read
+    // Commands from 80 up only read. Of those, only the ones that the controller
+    // is known to answer: it went silent somewhere after 02/c0
     private static boolean isScanQuestion(byte[] m) {
-        if ((m[6] != 0x02 && m[6] != 0x0c) || (m[7] & 0x80) == 0 || m[5] < 1 || m[5] > 80)
+        final int command = command(m);
+        if ((command < 0x0280 || command > 0x029f) && command != 0x0c8b)
             return false;
-        for (int i = 10; i < 88; i++) {
+        if (m[5] < 1 || m[5] > 80)
+            return false;
+        for (int i = 11; i < 88; i++) {
             if (m[i] != 0)
                 return false;
         }
