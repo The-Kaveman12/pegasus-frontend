@@ -92,6 +92,9 @@ final class RazerLayout {
             out.append("    ").append(i == 1 ? "right stick" : "button 20").append(" for aiming:")
                 .append(!ok ? " no answer" : data[0] == 2 ? values(data) : " refused, answer " + data[0]).append('\n');
         }
+        final boolean answered = RazerTalk.ask(channel, RazerTalk.readCameraValue(), 2, data);
+        out.append("    camera value 82 15:").append(!answered ? " no answer"
+            : data[0] == 2 ? values(data) : " refused, answer " + data[0]).append('\n');
         out.append("    profile in use: ").append(RazerTalk.currentProfile(channel)).append('\n');
         return out.toString();
     }

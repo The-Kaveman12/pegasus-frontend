@@ -105,6 +105,14 @@ final class RazerTalk {
         return message(0x0c00 | id, 4, TOUCH_PROFILE, stick);
     }
 
+    // Razer's app was seen to write 4 here with 0c/02, while its slider for the
+    // camera was at about 4 %. Only read, to see if it is the sensitivity
+    static final int CAMERA_VALUE = 0x15;
+
+    static byte[] readCameraValue() {
+        return message(0x0c82, 4, TOUCH_PROFILE, CAMERA_VALUE);
+    }
+
     // Nine records, starting with the given one
     static byte[] readPage(int first) {
         return message(READ_PAGE, 80, TOUCH_PROFILE, first);
@@ -193,7 +201,8 @@ final class RazerTalk {
             case 0x0c81:
             case 0x0c82:
             case 0x0c85:
-                if (m[8] != TOUCH_PROFILE || m[9] != LEFT_STICK && m[9] != RIGHT_STICK)
+                if (m[8] != TOUCH_PROFILE || m[9] != LEFT_STICK && m[9] != RIGHT_STICK
+                    && !(m[9] == CAMERA_VALUE && command(m) == 0x0c82))
                     return false;
                 size = 4;
                 used = 2;
