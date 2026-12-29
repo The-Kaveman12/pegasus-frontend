@@ -97,11 +97,11 @@ final class RazerTalk {
         return message(command, size, profile, second, third);
     }
 
-    // Commands from 80 up only read. Of those, only the ones that the controller
-    // is known to answer: it went silent somewhere after 02/c0
+    // Commands from 80 up only read. Nothing above 9f: the controller went silent
+    // somewhere after 02/c0
     private static boolean isScanQuestion(byte[] m) {
         final int command = command(m);
-        if ((command < 0x0280 || command > 0x029f) && command != 0x0c8b)
+        if ((command < 0x0280 || command > 0x029f) && (command < 0x0c80 || command > 0x0c8f))
             return false;
         if (m[5] < 1 || m[5] > 80)
             return false;

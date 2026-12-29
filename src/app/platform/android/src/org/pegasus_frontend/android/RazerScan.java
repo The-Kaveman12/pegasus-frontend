@@ -30,6 +30,7 @@ import java.util.Map;
 // This only reads, and the normal buttons are compared before and after
 final class RazerScan {
     private static final int MAX_SILENT = 3;
+    private static final int MAX_ACCEPTED = 40;
     private static final int PAGE = 0x028a;
     private static final int OTHER_PAGE = 0x028e;
 
@@ -65,7 +66,7 @@ final class RazerScan {
     private int ask(int command, int size, int profile, int second, int third) throws InterruptedException, Stopped {
         final byte[] data = new byte[RazerReply.SIZE];
         final byte[] question = RazerTalk.scanQuestion(command, size, profile, second, third);
-        final String name = String.format(Locale.ROOT, "%02x/%02x %02x %02x %02x", command >> 8, command & 0xff, profile, second, third);
+        final String name = String.format(Locale.ROOT, "%02x/%02x %02x %02x %02x (%d)", command >> 8, command & 0xff, profile, second, third, size);
         if (!RazerTalk.askLoosely(m_channel, question, data)) {
             if (++m_silent >= MAX_SILENT)
                 throw new Stopped("the controller stopped answering at " + name);
@@ -74,9 +75,8 @@ final class RazerScan {
         m_silent = 0;
         final int status = data[0] & 0xff;
         final String answer = trimmed(data);
-        // Not useful if it only repeats the question
-        if (status == 2 && !answer.equals(trimmed(question)))
-            found.put(name, answer);
+        if (status == 2)
+            found.put(name, answer.equals(trimmed(question)) ? "only repeats the question" : answer);
         return status;
     }
 
@@ -92,28 +92,40 @@ final class RazerScan {
 
     private void questions() throws InterruptedException, Stopped {
         final int touch = RazerTalk.TOUCH_PROFILE;
-        // The list of controls, then all their records
-        ask(0x0284, 80, touch, 0, 0);
-        for (int first : new int[] { 0, 9, 18, 19 })
-            ask(PAGE, 80, touch, first, 0);
-        ask(PAGE, 80, RazerTalk.NORMAL_PROFILE, 19, 0);
-        for (int first : new int[] { 0, 8, 9, 16, 18, 19 })
-            ask(OTHER_PAGE, 80, touch, 0, first);
-        ask(0x0c8b, 1, 0, 0, 0);
+        // The records around the known one of the left stick
+        for (int profile = 1; profile <= 3; profile++)
+            ask(PAGE, 80, profile, 19, 0);
+        for (int third = 1; third <= 3; third++)
+            ask(PAGE, 80, touch, 19, third);
 
-        // Commands that exist, but want something else
-        final StringBuilder good = new StringBuilder(), refused = new StringBuilder();
-        for (int id = 0x80; id <= 0x9f; id++) {
-            if (id == 0x84 || id == 0x8a || id == 0x8c || id == 0x8e)
-                continue;
-            final int status = ask(0x0200 | id, 10, touch, 0, 0);
-            if (status == 0 || status == 5)
-                continue;
-            (status == 2 ? good : refused).append(String.format(Locale.ROOT, " %02x", id));
-            for (int control = 1; control <= 0x3f; control++)
-                ask(0x0200 | id, 10, touch, control, 0);
+        // The controller refuses questions of the wrong size, so try them all
+        final int[][] values = {
+            { touch, 1, 0 }, { touch, 2, 0 }, { touch, 0, 1 }, { touch, 0, 2 }, { touch, 0, 0 },
+            { 1, touch, 0 }, { 2, touch, 0 }, { 0, touch, 0 }, { 0, 0, 0 }, { 1, 0, 0 }, { 2, 0, 0 },
+        };
+        final StringBuilder good = new StringBuilder();
+        final Map<Integer, Integer> statuses = new java.util.TreeMap<>();
+        for (int group : new int[] { 0x0200, 0x0c00 }) {
+            for (int id = 0x80; id <= (group == 0x0200 ? 0x9f : 0x8f); id++) {
+                final int command = group | id;
+                if (command == 0x0284 || command == PAGE || command == 0x028c || command == OTHER_PAGE)
+                    continue;
+                int accepted = 0;
+                for (int size = 1; size <= 20; size++) {
+                    for (int[] v : values) {
+                        if (accepted >= MAX_ACCEPTED)
+                            break;
+                        final int status = ask(command, size, v[0], v[1], v[2]);
+                        statuses.put(status, statuses.containsKey(status) ? statuses.get(status) + 1 : 1);
+                        accepted += status == 2 ? 1 : 0;
+                    }
+                }
+                if (accepted > 0)
+                    good.append(String.format(Locale.ROOT, " %02x/%02x", group >> 8, id));
+            }
         }
-        notes.add("other commands in 02: accepted" + (good.length() > 0 ? good : " none") + ", refused" + (refused.length() > 0 ? refused : " none"));
+        notes.add("other commands accepted:" + (good.length() > 0 ? good : " none"));
+        notes.add("how often each status came back: " + statuses);
     }
 
     void run() throws InterruptedException {
