@@ -30,9 +30,6 @@ import java.util.Map;
 // This only reads, and the normal buttons are compared before and after
 final class RazerScan {
     private static final int MAX_SILENT = 3;
-    private static final int MAX_ACCEPTED = 40;
-    private static final int PAGE = 0x028a;
-    private static final int OTHER_PAGE = 0x028e;
 
     // The question as text, and the values of the answer
     final Map<String, String> found = new LinkedHashMap<>();
@@ -40,9 +37,6 @@ final class RazerScan {
     final List<String> notes = new ArrayList<>();
     // Why it ended early, or null
     String problem = null;
-
-    // From 0 to 100, read by the page while this runs
-    volatile int percent = 0;
 
     private final RazerTalk.Channel m_channel;
     private int m_silent = 0;
@@ -94,43 +88,12 @@ final class RazerScan {
     }
 
     private void questions() throws InterruptedException, Stopped {
-        final int touch = RazerTalk.TOUCH_PROFILE;
-        // The records around the known one of the left stick
-        for (int profile = 1; profile <= 3; profile++)
-            ask(PAGE, 80, profile, 19, 0);
-        for (int third = 1; third <= 3; third++)
-            ask(PAGE, 80, touch, 19, third);
-
-        // The controller refuses questions of the wrong size, so try them all
-        final int[][] values = {
-            { touch, 1, 0 }, { touch, 2, 0 }, { touch, 0, 1 }, { touch, 0, 2 }, { touch, 0, 0 },
-            { 1, touch, 0 }, { 2, touch, 0 }, { 0, touch, 0 }, { 0, 0, 0 }, { 1, 0, 0 }, { 2, 0, 0 },
-        };
-        final StringBuilder good = new StringBuilder();
-        final Map<Integer, Integer> statuses = new java.util.TreeMap<>();
-        for (int group : new int[] { 0x0200, 0x0c00 }) {
-            for (int id = 0x80; id <= (group == 0x0200 ? 0x9f : 0x8f); id++) {
-                final int command = group | id;
-                if (command == 0x0284 || command == PAGE || command == 0x028c || command == OTHER_PAGE)
-                    continue;
-                final int done = group == 0x0200 ? id - 0x80 : 0x20 + id - 0x80;
-                percent = done * 100 / 0x30;
-                int accepted = 0;
-                for (int size = 1; size <= 20; size++) {
-                    for (int[] v : values) {
-                        if (accepted >= MAX_ACCEPTED)
-                            break;
-                        final int status = ask(command, size, v[0], v[1], v[2]);
-                        statuses.put(status, statuses.containsKey(status) ? statuses.get(status) + 1 : 1);
-                        accepted += status == 2 ? 1 : 0;
-                    }
-                }
-                if (accepted > 0)
-                    good.append(String.format(Locale.ROOT, " %02x/%02x", group >> 8, id));
-            }
+        ask(RazerTalk.READ_LIST, 80, RazerTalk.TOUCH_PROFILE, 0, 0);
+        for (int profile = 1; profile <= 3; profile++) {
+            for (int first : new int[] { 0, 9, 18, 19 })
+                ask(RazerTalk.READ_PAGE, 80, profile, first, 0);
         }
-        notes.add("other commands accepted:" + (good.length() > 0 ? good : " none"));
-        notes.add("how often each status came back: " + statuses);
+        ask(RazerTalk.READ_OTHER_PAGE, 80, RazerTalk.TOUCH_PROFILE, 0, 19);
     }
 
     void run() throws InterruptedException {
@@ -145,7 +108,6 @@ final class RazerScan {
         catch (Stopped e) {
             problem = e.getMessage();
         }
-        percent = 99;
         final String after = normalButtons();
         notes.add(after.equals(before) ? "normal buttons unchanged"
             : after.isEmpty() ? "normal buttons could not be checked again"

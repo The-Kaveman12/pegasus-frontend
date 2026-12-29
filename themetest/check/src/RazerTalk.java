@@ -35,7 +35,13 @@ final class RazerTalk {
     private static final int WRITE_BUTTON = 0x020c;
     private static final int READ_PROFILE = 0x0584;
     private static final int USE_PROFILE = 0x0504;
+    static final int READ_LIST = 0x0284;
+    static final int READ_PAGE = 0x028a;
+    static final int READ_OTHER_PAGE = 0x028e;
     private static final int TRIES = 15;
+    // Razer's own software waits this long. With less, some controllers stop
+    // answering for a while
+    private static final int REST = 30;
 
     // The one button that can be written: A, in the touch profile
     static final int BUTTON_A = 0x20;
@@ -97,13 +103,14 @@ final class RazerTalk {
         return message(command, size, profile, second, third);
     }
 
-    // Commands from 80 up only read. Nothing above 9f: the controller went silent
-    // somewhere after 02/c0
+    // Only the questions that this controller is known to answer. Do not try
+    // unknown ones, even if they only read: some commands of these controllers
+    // are said to reset them or turn them off
     private static boolean isScanQuestion(byte[] m) {
         final int command = command(m);
-        if ((command < 0x0280 || command > 0x029f) && (command < 0x0c80 || command > 0x0c8f))
+        if ((command != READ_LIST && command != READ_PAGE && command != READ_OTHER_PAGE) || m[5] != 80)
             return false;
-        if (m[5] < 1 || m[5] > 80)
+        if (m[8] < 1 || m[8] > 3)
             return false;
         for (int i = 11; i < 88; i++) {
             if (m[i] != 0)
@@ -171,6 +178,7 @@ final class RazerTalk {
     static boolean ask(Channel channel, byte[] message, int same, byte[] data) throws InterruptedException {
         if (!isAllowed(message))
             throw new IllegalStateException("this command is not allowed");
+        channel.pause(REST);
         if (channel.send(message) < 0)
             return false;
         for (int i = 0; i < TRIES; i++) {
@@ -193,6 +201,7 @@ final class RazerTalk {
     static boolean askLoosely(Channel channel, byte[] message, byte[] data) throws InterruptedException {
         if (!isAllowed(message))
             throw new IllegalStateException("this command is not allowed");
+        channel.pause(REST);
         if (channel.send(message) < 0)
             return false;
         for (int i = 0; i < TRIES; i++) {
