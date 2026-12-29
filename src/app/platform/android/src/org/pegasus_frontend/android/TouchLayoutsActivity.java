@@ -93,6 +93,7 @@ public class TouchLayoutsActivity extends Activity {
     private LinearLayout m_tools;
     private Button m_smaller, m_larger, m_undo;
 
+    private boolean m_dark;
     private int m_color, m_faint, m_surface, m_accent, m_color_on;
 
 
@@ -229,6 +230,7 @@ public class TouchLayoutsActivity extends Activity {
             saved.edit().putBoolean("dark", !value.equals("0")).apply();
         final boolean dark = value != null ? !value.equals("0") : saved.getBoolean("dark", true);
 
+        m_dark = dark;
         m_color = Color.parseColor(dark ? "#dbe7f2" : "#4a525c");
         m_faint = Color.parseColor(dark ? "#9fb0c2" : "#5b6570");
         m_surface = Color.parseColor(dark ? "#22364c" : "#ffffff");
@@ -374,6 +376,14 @@ public class TouchLayoutsActivity extends Activity {
             if (m_focus.isEmpty() ? i == 0 : m_focus.equals(game.app))
                 row.setTag("focus");
             content.addView(row);
+        }
+        // only needed to find problems, so it is at the end
+        if (!m_games.isEmpty()) {
+            final TextView title = text("If something does not work", 14, m_faint);
+            title.setPadding(0, dp(24), 0, 0);
+            content.addView(title);
+            content.addView(wide("Check what the controller reports...", () -> startActivity(
+                new Intent(this, ControllerCheckActivity.class).setData(Uri.parse("pegasus-controller-check://open?dark=" + (m_dark ? 1 : 0))))));
         }
         return bar;
     }
