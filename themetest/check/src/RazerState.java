@@ -60,25 +60,30 @@ final class RazerState {
     }
 
     // Writes the values that are already there. True if that was accepted and
-    // changed nothing, so that the command does what it should
-    static boolean rehearse(RazerTalk.Channel channel, byte[] setting, List<String> notes) throws InterruptedException {
+    // changed nothing
+    static boolean rehearse(RazerTalk.Channel channel, List<byte[]> settings, List<String> notes) throws InterruptedException {
         final Map<String, String> before = read(channel);
         if (before == null) {
             notes.add("not everything could be read before, so nothing was written");
             return false;
         }
-        final int status = RazerTalk.send(channel, setting);
-        notes.add("wrote the same values back: answer " + status + (status == 2 ? ", accepted" : ", NOT accepted"));
+        for (byte[] setting : settings) {
+            final int status = RazerTalk.send(channel, setting);
+            if (status != 2) {
+                notes.add("writing back " + RazerReply.hex(setting, setting.length) + ": NOT accepted, answer " + status);
+                return false;
+            }
+        }
         final Map<String, String> after = read(channel);
         if (after == null) {
-            notes.add("the controller could not be read after that");
+            notes.add("the controller could not be read after writing the same values back");
             return false;
         }
         final List<String> changes = changes(before, after);
         for (String name : changes)
             notes.add("CHANGED " + name + "\n      was " + before.get(name) + "\n      now " + after.get(name));
         if (changes.isEmpty())
-            notes.add("nothing changed, " + before.size() + " settings compared");
-        return status == 2 && changes.isEmpty();
+            notes.add("wrote " + settings.size() + " settings back as they were, nothing changed");
+        return changes.isEmpty();
     }
 }

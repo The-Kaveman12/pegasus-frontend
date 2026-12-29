@@ -14,12 +14,14 @@ adb shell settings put system user_rotation 1; adb shell settings put system acc
 K(){ for x in "$@"; do adb shell input keyevent $x; done; }; E=KEYCODE_ENTER; RT=KEYCODE_DPAD_RIGHT
 prefs(){ echo "RES $1 $(adb shell cat /data/data/$PKG/shared_prefs/controller_check.xml | grep -oE 'touch_test_pending" value="[a-z]*"|(old|new)_setting">[0-9a-f]*' | tr '\n' ' ') | controller: $(adb shell cat /data/data/$PKG/shared_prefs/fake.xml | grep -oE '>[0-9a-f]{20}|value="[0-9]"' | tr '\n' ' ')"; }
 SZ=$(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1); H=${SZ%x*}; W=${SZ#*x}; tap(){ adb shell input tap $((W*$1/1000)) $((H*$2/1000)); }
-fake(){ echo "RES $1 pending $(adb shell cat /data/data/$PKG/shared_prefs/controller_check.xml | grep -oE 'touch_test_pending" value="[a-z]*"|(old|new)_setting">[0-9a-f]*' | tr '\n' ' ') | stick $(adb shell cat /data/data/$PKG/shared_prefs/fake.xml | grep -oE '"stick">[0-9a-f]*|"p" value="[0-9]"' | tr '\n' ' ')"; }
-adb logcat -c; open 1; shot "page"; MS="400 100"
-tap $MS; sleep 2; shot "choose"; tap 800 300; sleep 3; shot "checking"; for w in $(seq 1 20); do sleep 1; adb shell cat /data/data/$PKG/shared_prefs/fake.xml | grep -q '"p" value="3"' && break; done; sleep 1; fake "during:"
-adb shell uinput /data/local/tmp/touch.json & sleep 5; shot "moved"; wait $!; tap 500 640; sleep 3; shot "ended"; fake "after:"; K KEYCODE_BACK; sleep 1
-adb shell cat /data/data/$PKG/shared_prefs/controller_check.xml | grep -A40 'name="test"' | sed 's/&#10;/\n/g' | grep -B40 -m1 '</string>' | cut -c1-190 | sed 's/^/RES t /'
-tap $MS; sleep 2; tap 300 300; for w in $(seq 1 20); do sleep 1; adb shell cat /data/data/$PKG/shared_prefs/fake.xml | grep -q '"p" value="3"' && break; done; sleep 1; fake "second:"; adb shell am force-stop $PKG; sleep 1; fake "killed:"; open 1; sleep 4; fake "reopened:"
+FX="adb shell cat /data/data/$PKG/shared_prefs/fake.xml"; dump(){ $FX | grep -oE '"(s|b)[0-9]+">[0-9a-f]*' | sort | md5sum | cut -c1-8; }; prof(){ $FX | grep -oE '"p" value="[0-9]"'; }
+until3(){ for w in $(seq 1 60); do sleep 1; prof | grep -q 3 && break; done; sleep 1; }
+adb logcat -c; open 1; shot "page"; FT="400 100"; adb shell cat /data/data/$PKG/shared_prefs/fake.xml 2>/dev/null | head -c 0
+tap $FT; sleep 1; shot "placing"; until3; echo "RES during $(dump) $(prof)"
+adb shell uinput /data/local/tmp/touch.json & U=$!; sleep 7; shot "buttons"; sleep 7; shot "last button"; SK=$(adb shell "uiautomator dump /data/local/tmp/u.xml >/dev/null; cat /data/local/tmp/u.xml" | grep -oE 'text="Skip"[^>]*bounds="[^"]*"' | grep -oE '\[[0-9]+,[0-9]+\]' | head -1 | tr -d '[]'); echo "RES skip at $SK"; [ -n "$SK" ] && adb shell input tap $((${SK%,*}+40)) $((${SK#*,}+30)); sleep 1; shot "camera"; sleep 9; shot "moving"; wait $U; sleep 3; shot "ended"; echo "RES after $(dump) $(prof)"; K KEYCODE_BACK; sleep 1
+adb shell cat /data/data/$PKG/shared_prefs/controller_check.xml | grep -A60 'name="test"' | sed 's/&#10;/\n/g' | grep -B60 -m1 '</string>' | cut -c1-230 | sed 's/^/RES t /'
+tap $FT; until3; echo "RES second $(dump) $(prof)"; adb shell am force-stop $PKG; sleep 1; open 1; sleep 6; echo "RES reopened $(dump) $(prof)"
+tap $FT; sleep 3; adb shell am force-stop $PKG; sleep 1; echo "RES killed early $(dump)"; open 1; sleep 6; echo "RES reopened $(dump) $(prof)"
 adb logcat -d | grep -aE "FATAL|E AndroidRuntime" | head -20 | cut -c1-200 | sed 's/^/RES log /'
 for n in $(seq 1 $T); do convert s$n.png -resize 1000x1000 -quality 70 s$n.jpg; echo "BEGIN i$n"; base64 -w 2000 s$n.jpg; echo END; done
 true
