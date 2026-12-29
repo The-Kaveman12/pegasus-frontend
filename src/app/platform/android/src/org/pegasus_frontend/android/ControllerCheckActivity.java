@@ -760,7 +760,23 @@ public class ControllerCheckActivity extends Activity {
             return;
         m_reading = true;
         m_recorder.m_paused = true;
-        say("Looking, this can take a few minutes. Do not unplug the controller");
+        final RazerScan[] running = new RazerScan[1];
+        final long began = android.os.SystemClock.elapsedRealtime();
+        final android.app.AlertDialog progress = new android.app.AlertDialog.Builder(this)
+            .setMessage("Scanning, 0%").setCancelable(false).create();
+        progress.show();
+        progress.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        m_handler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (!m_reading || !progress.isShowing())
+                    return;
+                final long seconds = (android.os.SystemClock.elapsedRealtime() - began) / 1000;
+                progress.setMessage("Scanning, " + (running[0] == null ? 0 : running[0].percent) + "%, " + seconds + " seconds so far."
+                    + "\n\nThis can take up to three minutes. Stay on this page and do not unplug the controller. The next step shows here when it is done.");
+                m_handler.postDelayed(this, 500);
+            }
+        });
         new Thread(() -> {
             String result;
             String told = null;
@@ -774,6 +790,7 @@ public class ControllerCheckActivity extends Activity {
                         last.put(key, saved.getString(key));
                     }
                     final RazerScan scan = new RazerScan(channel);
+                    running[0] = scan;
                     scan.run();
                     result = scan.report(last);
                     if (scan.problem != null)
@@ -805,6 +822,8 @@ public class ControllerCheckActivity extends Activity {
                 m_recorder.save();
                 m_recorder.snapshot();
                 // stays until it is closed, a short message is easy to miss
+                if (!isDestroyed())
+                    progress.dismiss();
                 if (!isFinishing() && !isDestroyed())
                     new android.app.AlertDialog.Builder(this).setMessage(message).setPositiveButton("OK", null).show();
             });
