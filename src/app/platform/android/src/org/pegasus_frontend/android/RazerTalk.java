@@ -93,6 +93,22 @@ final class RazerTalk {
             && (s[9] & 0xff) == 0xfa;
     }
 
+    // A question in one of the groups that the scan may use
+    static byte[] scanQuestion(int group, int id, int size, int profile, int control) {
+        return message(group << 8 | id, size, profile, control);
+    }
+
+    // Commands from 80 up only read
+    private static boolean isScanQuestion(byte[] m) {
+        if ((m[6] != 0x02 && m[6] != 0x0c) || (m[7] & 0x80) == 0 || m[5] < 1 || m[5] > 80)
+            return false;
+        for (int i = 10; i < 88; i++) {
+            if (m[i] != 0)
+                return false;
+        }
+        return true;
+    }
+
     static byte[] readProfile() {
         return message(READ_PROFILE, 1);
     }
@@ -109,6 +125,8 @@ final class RazerTalk {
             if (m[i] != 0)
                 return false;
         }
+        if (isScanQuestion(m))
+            return true;
         final int size, used;
         switch (command(m)) {
             case READ_BUTTON:
@@ -161,6 +179,24 @@ final class RazerTalk {
             for (int j = 0; j < same; j++)
                 match &= data[8 + j] == message[8 + j];
             if (match)
+                return true;
+        }
+        return false;
+    }
+
+    // For questions with an unknown answer. If it does not repeat the first two
+    // values, it could still be the answer to the question before, so it has to
+    // be there for a while
+    static boolean askLoosely(Channel channel, byte[] message, byte[] data) throws InterruptedException {
+        if (!isAllowed(message))
+            throw new IllegalStateException("this command is not allowed");
+        if (channel.send(message) < 0)
+            return false;
+        for (int i = 0; i < TRIES; i++) {
+            channel.pause(i < 6 ? 5 : 15);
+            if (channel.receive(data) != RazerReply.SIZE || (data[0] & 0xff) < 2 || command(data) != command(message))
+                continue;
+            if (i >= 7 || data[8] == message[8] && data[9] == message[9] && data[5] == message[5])
                 return true;
         }
         return false;
