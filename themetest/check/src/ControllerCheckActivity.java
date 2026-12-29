@@ -184,7 +184,7 @@ public class ControllerCheckActivity extends Activity {
     private static class Recorder implements InputManager.InputDeviceListener {
         private static final int MAX_STATES = 12;
         private static final int MAX_EVENTS = 24;
-        private static final int MAX_REPLIES = 20;
+        private static final int MAX_LAYOUTS = 4;
         private static Recorder s_instance;
 
         final Context m_context;
@@ -197,7 +197,7 @@ public class ControllerCheckActivity extends Activity {
         boolean m_paused = false;
         String m_formats;
         String m_watched;
-        final List<String> m_replies = new ArrayList<>();
+        final List<String> m_layouts = new ArrayList<>();
         boolean m_touch_device;
         boolean m_touch_event;
         Runnable m_on_change;
@@ -219,9 +219,9 @@ public class ControllerCheckActivity extends Activity {
                 final JSONArray states = new JSONArray(m_saved.getString("states", "[]"));
                 for (int i = 0; i < states.length(); i++)
                     m_states.add(states.getString(i));
-                final JSONArray replies = new JSONArray(m_saved.getString("replies", "[]"));
+                final JSONArray replies = new JSONArray(m_saved.getString("layouts", "[]"));
                 for (int i = 0; i < replies.length(); i++)
-                    m_replies.add(replies.getString(i));
+                    m_layouts.add(replies.getString(i));
                 final JSONArray events = new JSONArray(m_saved.getString("events", "[]"));
                 for (int i = 0; i + 1 < events.length(); i += 2)
                     m_events.put(events.getString(i), events.getString(i + 1));
@@ -241,7 +241,7 @@ public class ControllerCheckActivity extends Activity {
                 .putString("events", events.toString())
                 .putString("formats", m_formats)
                 .putString("watched", m_watched)
-                .putString("replies", new JSONArray(m_replies).toString())
+                .putString("layouts", new JSONArray(m_layouts).toString())
                 .putBoolean("touch_device", m_touch_device)
                 .putBoolean("touch_event", m_touch_event)
                 .apply();
@@ -271,7 +271,7 @@ public class ControllerCheckActivity extends Activity {
             m_events.clear();
             m_formats = "";
             m_watched = "";
-            m_replies.clear();
+            m_layouts.clear();
             m_touch_device = false;
             m_touch_event = false;
             snapshot();
@@ -326,10 +326,10 @@ public class ControllerCheckActivity extends Activity {
         @Override public void onInputDeviceRemoved(int id) { changed(); }
         @Override public void onInputDeviceChanged(int id) { changed(); }
 
-        void addReply(String reply) {
-            if (m_replies.size() >= MAX_REPLIES)
-                m_replies.remove(0);
-            m_replies.add("at " + now() + ": " + reply);
+        void addLayout(String layout) {
+            if (m_layouts.size() >= MAX_LAYOUTS)
+                m_layouts.remove(0);
+            m_layouts.add("at " + now() + "\n" + layout);
             save();
         }
 
@@ -353,10 +353,10 @@ public class ControllerCheckActivity extends Activity {
                 out.append("  none\n");
             if (!m_watched.isEmpty())
                 out.append("\nWatched replies:\n").append(m_watched);
-            if (!m_replies.isEmpty())
-                out.append("\nLast replies of the controller:\n");
-            for (int i = 0; i < m_replies.size(); i++)
-                out.append("  ").append(i + 1).append(". ").append(m_replies.get(i)).append('\n');
+            if (!m_layouts.isEmpty())
+                out.append("\nButton settings stored in the controller:\n");
+            for (int i = 0; i < m_layouts.size(); i++)
+                out.append("  ").append(i + 1).append(". ").append(m_layouts.get(i)).append('\n');
             if (!m_formats.isEmpty())
                 out.append("\nWhat the controller says about its data:\n").append(m_formats);
             for (int i = m_states.size() - 1; i >= 0; i--)
@@ -493,7 +493,7 @@ public class ControllerCheckActivity extends Activity {
         bar.addView(copy);
         m_watch_button = button("Watch", surface, accent, color, color_on, v -> toggleWatch());
         bar.addView(m_watch_button);
-        bar.addView(button("Last reply", surface, accent, color, color_on, v -> withController(this::readReply)));
+        bar.addView(button("Read layout", surface, accent, color, color_on, v -> withController(this::readLayout)));
         bar.addView(button("Read more", surface, accent, color, color_on, v -> withController(this::readFormats)));
         bar.addView(button("Start over", surface, accent, color, color_on, v -> m_recorder.clear()));
         bar.addView(button("Close", surface, accent, color, color_on, v -> finish()));
@@ -514,10 +514,10 @@ public class ControllerCheckActivity extends Activity {
         content.addView(card);
 
         final TextView steps = text(
-            "1. In Razer Cortex, map only the A button of a touch game, in the TOP LEFT corner. Then force stop Cortex.\n"
-            + "2. Choose Watch here. It starts right away. Do not unplug the controller after this.\n"
-            + "3. Start the game from Cortex with Virtual Controller on. A message says when touch mode is on. Press A five times.\n"
-            + "4. Come back here from the recent apps, and choose Stop. A message says if the run worked.\n"
+            "1. In Razer Cortex, map only the A button of a touch game, in the TOP LEFT corner.\n"
+            + "2. Start the game from Cortex with Virtual Controller on. Press A and check that the game reacts.\n"
+            + "3. Force stop Cortex. Do not unplug the controller.\n"
+            + "4. Come back here and choose Read layout. Wait for the message that says it is saved.\n"
             + "5. Repeat all of it with A in the BOTTOM RIGHT corner. Then choose Copy.", 15, color);
         steps.setLineSpacing(dp(3), 1);
         steps.setPadding(dp(20), dp(16), dp(20), dp(16));
@@ -857,23 +857,24 @@ public class ControllerCheckActivity extends Activity {
         return link.controlTransfer(CLASS_FROM_INTERFACE, GET_REPORT, FEATURE << 8, part.getId(), data, data.length, 1000);
     }
 
-    private void readReply(UsbManager manager, UsbDevice device) {
+    private void readLayout(UsbManager manager, UsbDevice device) {
         if (m_reading || Watcher.s_running != null)
             return;
         m_reading = true;
         m_recorder.m_paused = true;
+        say("Reading, this takes a few seconds");
         new Thread(() -> {
             String result;
             try {
-                result = lastReply(manager, device);
+                result = storedLayout(manager, device);
             }
-            catch (RuntimeException e) {
-                result = "could not read: " + e;
+            catch (InterruptedException | RuntimeException e) {
+                result = "  could not read: " + e + "\n";
             }
             final String text = result;
             m_handler.post(() -> {
-                m_recorder.addReply(text);
-                say("Reply " + m_recorder.m_replies.size() + " saved");
+                m_recorder.addLayout(text);
+                say("Layout " + m_recorder.m_layouts.size() + " saved");
             });
             m_handler.postDelayed(() -> {
                 m_reading = false;
@@ -883,24 +884,40 @@ public class ControllerCheckActivity extends Activity {
         }).start();
     }
 
-    // The part of the controller that takes commands has no buttons. Razer
-    // devices keep the answer to the last command there until the next one, and
-    // this reads it (GET_REPORT). No command is sent.
-    private static String lastReply(UsbManager manager, UsbDevice device) {
+    private static String storedLayout(UsbManager manager, UsbDevice device) throws InterruptedException {
         final UsbInterface part = commandPart(device);
         if (part == null)
-            return "this controller has no known command part";
-
+            return "  this controller has no known command part\n";
         final android.hardware.usb.UsbDeviceConnection link = manager.openDevice(device);
         if (link == null)
-            return "could not open the controller";
+            return "  could not open the controller\n";
         try {
             if (!link.claimInterface(part, true))
-                return "in use by another app, force stop Razer Cortex and try again";
+                return "  in use by another app, force stop Razer Cortex and try again\n";
             try {
-                final byte[] data = new byte[RazerReply.SIZE];
-                final int length = getReply(link, part, data);
-                return length < 0 ? "no answer" : RazerReply.describe(data, length);
+                return RazerLayout.read(new RazerLayout.Channel() {
+                    @Override
+                    public int send(byte[] message) {
+                        // The only place that sends anything to the controller
+                        final int SET_REPORT = 0x09;
+                        final int FEATURE = 0x03;
+                        final int CLASS_TO_INTERFACE = UsbConstants.USB_DIR_OUT | UsbConstants.USB_TYPE_CLASS | 0x01;
+                        if (!RazerLayout.isAllowed(message))
+                            return -1;
+                        return link.controlTransfer(CLASS_TO_INTERFACE, SET_REPORT, FEATURE << 8, part.getId(),
+                            message, message.length, 500);
+                    }
+
+                    @Override
+                    public int receive(byte[] message) {
+                        return getReply(link, part, message);
+                    }
+
+                    @Override
+                    public void pause(int ms) throws InterruptedException {
+                        Thread.sleep(ms);
+                    }
+                });
             }
             finally {
                 link.releaseInterface(part);
