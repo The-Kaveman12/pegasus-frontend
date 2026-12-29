@@ -24,6 +24,12 @@
             android:process=":check"
             android:exported="false" />
 
+        <receiver
+            android:name=".ControllerCheckActivity$LastMessageReceiver"
+            android:process=":check"
+            android:permission="android.permission.DUMP"
+            android:exported="true" />
+        <provider android:name=".FakeKishi" android:authorities="fake.kishi" android:process=":check" android:exported="true" />
 </application>
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 </manifest>

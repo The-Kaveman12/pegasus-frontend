@@ -196,6 +196,7 @@ public class ControllerCheckActivity extends Activity {
         boolean m_paused = false;
         String m_test;
         String m_scan;
+        String m_caught;
         final List<String> m_layouts = new ArrayList<>();
         boolean m_touch_device;
         boolean m_touch_event;
@@ -212,6 +213,7 @@ public class ControllerCheckActivity extends Activity {
             m_saved = context.getSharedPreferences("controller_check", MODE_PRIVATE);
             m_test = m_saved.getString("test", "");
             m_scan = m_saved.getString("scan", "");
+            m_caught = m_saved.getString("caught", "");
             m_touch_device = m_saved.getBoolean("touch_device", false);
             m_touch_event = m_saved.getBoolean("touch_event", false);
             try {
@@ -240,6 +242,7 @@ public class ControllerCheckActivity extends Activity {
                 .putString("events", events.toString())
                 .putString("test", m_test)
                 .putString("scan", m_scan)
+                .putString("caught", m_caught)
                 .putString("layouts", new JSONArray(m_layouts).toString())
                 .putBoolean("touch_device", m_touch_device)
                 .putBoolean("touch_event", m_touch_event)
@@ -268,6 +271,7 @@ public class ControllerCheckActivity extends Activity {
             m_events.clear();
             m_test = "";
             m_scan = "";
+            m_caught = "";
             m_layouts.clear();
             m_saved.edit().remove("right_stick_answers").apply();
             m_touch_device = false;
@@ -351,6 +355,8 @@ public class ControllerCheckActivity extends Activity {
                 out.append("  none\n");
             if (!m_test.isEmpty())
                 out.append("\nTouch test:\n").append(m_test);
+            if (!m_caught.isEmpty())
+                out.append("\nCaught messages:\n").append(m_caught);
             if (!m_scan.isEmpty())
                 out.append("\nScan:\n").append(m_scan);
             if (!m_layouts.isEmpty())
@@ -490,10 +496,10 @@ public class ControllerCheckActivity extends Activity {
         bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         final Button copy = button("Copy", surface, accent, color, color_on, v -> copyReport());
         bar.addView(copy);
-        bar.addView(button("Find sticks", surface, accent, color, color_on, v -> runScan(() -> new FakePart(this))));
+        bar.addView(button("Find sticks", surface, accent, color, color_on, v -> withController(this::findSticks)));
         bar.addView(button("Layout", surface, accent, color, color_on, v -> withController(this::readLayout)));
-        bar.addView(button("Test", surface, accent, color, color_on, v -> beginTouchTest(() -> new FakePart(this), false, null)));
-        bar.addView(button("Move A", surface, accent, color, color_on, v -> chooseSpot(() -> new FakePart(this))));
+        bar.addView(button("Test", surface, accent, color, color_on, v -> withController(this::startTouchTest)));
+        bar.addView(button("Move A", surface, accent, color, color_on, v -> withController(this::chooseSpot)));
         bar.addView(button("Clear", surface, accent, color, color_on, v -> m_recorder.clear()));
         bar.addView(button("Close", surface, accent, color, color_on, v -> finish()));
         page.addView(bar);
@@ -748,6 +754,68 @@ public class ControllerCheckActivity extends Activity {
         public void close() {
             m_link.releaseInterface(m_part);
             m_link.close();
+        }
+    }
+
+    // Reads the last message that the controller has answered. Sends nothing
+    private static String lastMessage(Context context) throws java.io.IOException, InterruptedException {
+        final RazerTalk.Channel channel = new FakeKishi.Part();
+        try {
+            final byte[] data = new byte[RazerReply.SIZE];
+            byte[] last = null;
+            for (int i = 0; i < 12; i++) {
+                // it can still be busy, so it has to be the same twice
+                if (channel.receive(data) == RazerReply.SIZE && data[0] != 1) {
+                    if (java.util.Arrays.equals(last, data)) {
+                        int end = data.length - 2;
+                        while (end > 8 && data[end - 1] == 0)
+                            end--;
+                        return RazerReply.hex(java.util.Arrays.copyOf(data, end), end);
+                    }
+                    last = data.clone();
+                }
+                channel.pause(20);
+            }
+            return "no message";
+        }
+        finally {
+            TouchTest.close(channel);
+        }
+    }
+
+    // For the script that looks at what other software sends to the controller.
+    // Only the shell and the system can call this, see the manifest
+    public static class LastMessageReceiver extends android.content.BroadcastReceiver {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            final Context app = context.getApplicationContext();
+            final String say = intent.getStringExtra("say");
+            if (say != null) {
+                Toast.makeText(app, say, Toast.LENGTH_LONG).show();
+                setResultData("ok");
+                return;
+            }
+            final String label = intent.getStringExtra("label");
+            final PendingResult result = goAsync();
+            new Thread(() -> {
+                String found;
+                try {
+                    found = lastMessage(app);
+                }
+                catch (java.io.IOException | InterruptedException | RuntimeException e) {
+                    found = "error: " + e.getMessage();
+                }
+                final String message = found;
+                new Handler(Looper.getMainLooper()).post(() -> {
+                    if (label != null) {
+                        final Recorder recorder = Recorder.get(app);
+                        recorder.m_caught += "  " + label + ": " + message + "\n";
+                        recorder.save();
+                    }
+                    result.setResultData(message);
+                    result.finish();
+                });
+            }).start();
         }
     }
 
@@ -1216,7 +1284,7 @@ public class ControllerCheckActivity extends Activity {
         if (manager == null || TouchTest.s_running != null 
             || !m_recorder.m_saved.getBoolean(TouchTest.PENDING, false) && !m_recorder.m_saved.contains(TouchTest.OLD_SETTING))
             return;
-        beginTouchTest(() -> new FakePart(this), true, null);
+
     }
 
     private interface PadMaker {
